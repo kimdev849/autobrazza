@@ -57,7 +57,7 @@ export default function Compare() {
       <PageHero
         eyebrow="Comparateur"
         title="Comparez avant de choisir."
-        description="Ajoutez jusqu'à trois véhicules publiés et comparez prix, année, kilométrage et caractéristiques à partir des données réelles du catalogue."
+        description="Ajoutez jusqu'à trois véhicules et comparez prix, année, kilométrage et caractéristiques."
       >
         <button type="button" onClick={askAiCompare} className="btn btn-light">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
@@ -86,7 +86,7 @@ export default function Compare() {
                 Le comparateur s'active avec les premiers véhicules.
               </h2>
               <p className="mt-3 text-[#63625B] leading-relaxed">
-                Aucune annonce n'est publiée pour le moment. Dès qu'un véhicule est en ligne, vous pourrez
+                Aucun véhicule n'est publié pour le moment. Dès qu'un véhicule est en ligne, vous pourrez
                 le comparer ici avec d'autres. En attendant, l'assistant peut répondre à vos questions.
               </p>
               <div className="mt-7 flex flex-wrap justify-center gap-3">
@@ -164,9 +164,7 @@ export default function Compare() {
                               {photoOf(v) ? (
                                 <img src={photoOf(v)!} alt={`${v.brand} ${v.model}`} className="w-full h-full object-cover" />
                               ) : (
-                                <div className="w-full h-full flex items-center justify-center text-xs font-medium uppercase tracking-wider text-[#142D4E]/50">
-                                  Photos à venir
-                                </div>
+                                <div className="w-full h-full" />
                               )}
                               <button
                                 type="button"

@@ -6,12 +6,12 @@ const VALUES = [
   {
     n: "01",
     t: "Clarté",
-    d: "Des annonces lisibles : photos réelles, caractéristiques précises, prix affiché. Vous savez ce que vous regardez.",
+    d: "Des annonces lisibles : photos, caractéristiques, prix affiché. Vous savez ce que vous regardez.",
   },
   {
     n: "02",
-    t: "Transparence",
-    d: "Aucune information inventée. Si une donnée n'est pas connue, elle est indiquée comme non communiquée.",
+    t: "Simplicité",
+    d: "Trouvez rapidement le véhicule qui vous convient, avec toutes les informations utiles.",
   },
   {
     n: "03",
@@ -30,7 +30,7 @@ export default function About() {
     <div className="bg-[#F4F1EA]">
       <PageHero
         eyebrow="À propos"
-        title="Auto Brazza, votre showroom digital."
+        title="Auto Brazza"
         description="Une marque congolaise spécialisée dans la présentation et la vente de véhicules d'occasion à Brazzaville et à Pointe-Noire."
       />
 
@@ -44,11 +44,10 @@ export default function About() {
             <p className="mt-5 text-[#63625B] leading-relaxed text-lg">
               Auto Brazza est née d'un constat simple : chercher une voiture d'occasion à Brazzaville
               demande du temps et de la confiance. Nous avons donc choisi de présenter chaque véhicule
-              comme dans un showroom : de belles images, des informations vérifiées et un contact humain direct.
+              avec de belles images, toutes les caractéristiques et un contact humain direct.
             </p>
             <p className="mt-4 text-[#63625B] leading-relaxed">
-              Notre catalogue en ligne évolue en permanence. Chaque annonce est publiée depuis notre
-              espace d'administration avec les photos et les caractéristiques réelles du véhicule.
+              Notre catalogue en ligne évolue en permanence. Chaque annonce est publiée               depuis notre espace d'administration avec les photos et les caractéristiques du véhicule.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link to="/vehicules" className="btn btn-primary">Voir les véhicules</Link>

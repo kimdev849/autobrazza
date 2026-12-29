@@ -492,22 +492,91 @@ function rulesReply(
 /* Cloudflare Workers AI                                               */
 /* ------------------------------------------------------------------ */
 
-const CF_MODEL = process.env.CF_AI_MODEL || "@cf/meta/llama-3.1-8b-instruct";
+function cfAccountId(): string | undefined {
+  return process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID;
+}
+function cfApiToken(): string | undefined {
+  return process.env.CLOUDFLARE_API_TOKEN || process.env.CF_AI_TOKEN;
+}
+function cfModel(): string {
+  return process.env.CLOUDFLARE_AI_MODEL || process.env.CF_AI_MODEL || "@cf/zai-org/glm-4.7-flash";
+}
 
 export function aiConfigured(): boolean {
-  return !!(process.env.CF_ACCOUNT_ID && process.env.CF_AI_TOKEN);
+  return !!(cfAccountId() && cfApiToken()) || !!(process.env.NEON_AI_GATEWAY_TOKEN && process.env.NEON_AI_GATEWAY_BASE_URL);
+}
+
+async function neonModelId(): Promise<string | null> {
+  const base = process.env.NEON_AI_GATEWAY_BASE_URL;
+  const token = process.env.NEON_AI_GATEWAY_TOKEN;
+  if (!base || !token) return null;
+  try {
+    const res = await fetch(`${base}/v1/models`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) return null;
+    const data: any = await res.json();
+    const models = Array.isArray(data?.data) ? data.data : [];
+    const picked = models.find((m: any) => m?.enabled && (m?.features?.chat || m?.features?.responses));
+    return picked?.id || models[0]?.id || null;
+  } catch {
+    return null;
+  }
+}
+
+async function callNeonAI(system: string, messages: { role: string; content: string }[]): Promise<string | null> {
+  const base = process.env.NEON_AI_GATEWAY_BASE_URL;
+  const token = process.env.NEON_AI_GATEWAY_TOKEN;
+  if (!base || !token) return null;
+  const model = await neonModelId();
+  if (!model) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const res = await fetch(`${base}/v1/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "system", content: system }, ...messages],
+        max_tokens: 420,
+        temperature: 0.4,
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      console.error(`[assistant] Neon AI HTTP ${res.status}`);
+      return null;
+    }
+    const data: any = await res.json();
+    const text =
+      (typeof data?.choices?.[0]?.message?.content === "string" && data.choices[0].message.content) ||
+      (typeof data?.response === "string" && data.response) ||
+      "";
+    const clean = text.trim();
+    return clean.length > 0 ? clean : null;
+  } catch (err: any) {
+    console.error("[assistant] Neon AI error:", err?.name || err?.message || "unknown");
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function callWorkersAI(system: string, messages: { role: string; content: string }[]): Promise<string | null> {
-  if (!aiConfigured()) return null;
-  const url = `https://api.cloudflare.com/client/v4/accounts/${process.env.CF_ACCOUNT_ID}/ai/run/${CF_MODEL}`;
+  const accountId = cfAccountId();
+  const token = cfApiToken();
+  if (!accountId || !token) return null;
+  const model = cfModel();
+  const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
     const res = await fetch(url, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${process.env.CF_AI_TOKEN}`,
+        Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -587,7 +656,7 @@ export type ChatResult = {
     reply?: string;
     vehicles?: AssistantVehicle[];
     handoff?: Handoff | null;
-    source?: "cloudflare" | "rules";
+    source?: "neon" | "cloudflare" | "rules";
     error?: string;
   };
 };
@@ -648,7 +717,7 @@ export async function handleAssistantChat(
     : [];
 
   let reply = rules.reply;
-  let source: "cloudflare" | "rules" = "rules";
+  let source: "neon" | "cloudflare" | "rules" = "rules";
 
   if (aiConfigured() && aiQuotaLeft()) {
     const shown = rules.results.slice(0, 6);
@@ -701,14 +770,28 @@ export async function handleAssistantChat(
       .join("\n");
 
     const userBlock = `DONNÉES CATALOGUE (base Auto Brazza, lecture seule, véhicules publiés uniquement) :\n${dataBlock}\n\nQuestion du visiteur : ${message}`;
-    const aiText = await callWorkersAI(system, [
-      ...history.slice(0, -1),
-      { role: "user", content: userBlock },
-    ]);
-    if (aiText) {
-      aiCount++;
-      reply = aiText;
-      source = "cloudflare";
+    let aiText: string | null = null;
+    if (cfAccountId() && cfApiToken()) {
+      aiText = await callWorkersAI(system, [
+        ...history.slice(0, -1),
+        { role: "user", content: userBlock },
+      ]);
+      if (aiText) {
+        aiCount++;
+        reply = aiText;
+        source = "cloudflare";
+      }
+    }
+    if (!aiText && process.env.NEON_AI_GATEWAY_TOKEN && process.env.NEON_AI_GATEWAY_BASE_URL) {
+      aiText = await callNeonAI(system, [
+        ...history.slice(0, -1),
+        { role: "user", content: userBlock },
+      ]);
+      if (aiText) {
+        aiCount++;
+        reply = aiText;
+        source = "neon";
+      }
     }
   }
 

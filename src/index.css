@@ -24,6 +24,9 @@ html, body, #root {
   min-height: 100%;
 }
 
+/* Les révélations latérales ne doivent jamais créer de défilement horizontal. */
+body { overflow-x: clip; }
+
 body {
   background: #F4F1EA;
   color: #252A30;
@@ -177,6 +180,43 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 }
 
 /* ---------- Reveal ---------- */
+.reveal {
+  opacity: 0;
+  transition: opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1), transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+.reveal-up { transform: translateY(26px); }
+.reveal-left { transform: translateX(-30px); }
+.reveal-right { transform: translateX(30px); }
+.reveal-zoom { transform: scale(0.965); }
+.reveal.is-in { opacity: 1; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal { opacity: 1 !important; transform: none !important; }
+}
+
+/* ---------- Photo hero ---------- */
+@keyframes heroKen {
+  from { transform: scale(1.02); }
+  to { transform: scale(1.11); }
+}
+.hero-ken { animation: heroKen 30s ease-in-out infinite alternate; }
+
+/* ---------- Mobile menu ---------- */
+@keyframes sheetIn {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes menuItemIn {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.sheet-in { animation: sheetIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.menu-item { animation: menuItemIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Le menu mobile occupe l'écran : les raccourcis de contact s'effacent. */
+body.menu-open .contact-dock { opacity: 0; pointer-events: none; }
+
 .stagger > * {
   opacity: 0;
   animation: pageIn 0.6s ease-out both;

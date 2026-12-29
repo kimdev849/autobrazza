@@ -43,8 +43,8 @@ export default function Catalog() {
     <div className="bg-[#F4F1EA] min-h-screen">
       <PageHero
         eyebrow="Catalogue"
-        title="L'allée."
-        description="Parcourez les véhicules disponibles. Filtrez selon vos critères, puis ouvrez une fiche pour voir toutes les photos et les caractéristiques."
+        title="Nos véhicules"
+        description="Parcourez les modèles disponibles, filtrez selon vos critères et découvrez chaque détail."
       >
         <button type="button" onClick={() => openAssistant()} className="btn btn-light">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
@@ -149,12 +149,12 @@ export default function Catalog() {
                 </svg>
               </div>
               <h2 className="font-heading font-bold text-2xl md:text-3xl text-[#252A30]">
-                {hasFilters ? "Aucun véhicule ne correspond à votre recherche." : "Le showroom prépare ses arrivages."}
+                {hasFilters ? "Aucun véhicule ne correspond à votre recherche." : "Votre prochaine voiture commence par une recherche."}
               </h2>
               <p className="mt-3 text-[#63625B] leading-relaxed">
                 {hasFilters
                   ? "Essayez des critères plus larges, ou écrivez-nous : nous pouvons rechercher le véhicule que vous souhaitez."
-                  : "Aucune annonce n'est publiée pour le moment. Chaque véhicule est ajouté avec ses photos réelles et ses caractéristiques vérifiées."}
+                  : "Aucun véhicule n'est publié pour le moment. Indiquez-nous ce que vous recherchez : nous vous aidons à trouver le bon modèle."}
               </p>
               <div className="mt-7 flex flex-wrap justify-center gap-3">
                 {hasFilters ? (

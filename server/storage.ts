@@ -1,24 +1,40 @@
 import { mkdirSync, writeFileSync, unlinkSync, existsSync, readFileSync } from "fs";
 import path from "path";
+import { S3Client, PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 
 /**
  * Stockage des photos véhicules.
- * - Production / Supabase : bucket public `SUPABASE_BUCKET` (défaut `vehicles`) via l'API Storage,
- *   avec la clé service_role utilisée UNIQUEMENT côté serveur.
- * - Développement local sans Supabase : dossier `server/uploads` (jamais utilisé en production).
+ * - Production / Neon Object Storage : bucket S3-compatible (variables AWS_*).
+ * - Production / Supabase : bucket public `SUPABASE_BUCKET`.
+ * - Développement local sans service externe : dossier `server/uploads`.
  */
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-const BUCKET = process.env.SUPABASE_BUCKET || "vehicles";
+const SUPABASE_BUCKET = process.env.SUPABASE_BUCKET || "vehicles";
+
+const AWS_ENDPOINT = (process.env.AWS_ENDPOINT_URL_S3 || "").replace(/\/$/, "");
+const AWS_REGION = process.env.AWS_REGION || "us-east-2";
+const AWS_ACCESS_KEY_ID = process.env.AWS_ACCESS_KEY_ID || "";
+const AWS_SECRET_ACCESS_KEY = process.env.AWS_SECRET_ACCESS_KEY || "";
+const NEON_BUCKET = "vehicles";
+
 const LOCAL_DIR = path.join(process.cwd(), "server", "uploads");
 
-export type StorageMode = "supabase" | "local";
+export type StorageMode = "supabase" | "s3" | "local";
 
-const mode: StorageMode = SUPABASE_URL && SERVICE_KEY ? "supabase" : "local";
+let mode: StorageMode;
+if (SUPABASE_URL && SERVICE_KEY) {
+  mode = "supabase";
+} else if (AWS_ENDPOINT && AWS_ACCESS_KEY_ID && AWS_SECRET_ACCESS_KEY) {
+  mode = "s3";
+} else {
+  mode = "local";
+}
+
 if (mode === "local" && process.env.NODE_ENV === "production") {
   throw new Error(
-    "Stockage non configuré : renseignez SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY et SUPABASE_BUCKET en production.",
+    "Stockage non configuré : renseignez SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY ou les variables AWS_* (Neon Object Storage) en production.",
   );
 }
 
@@ -27,8 +43,23 @@ export function storageMode(): StorageMode {
 }
 
 export function storageBucket(): string {
-  return BUCKET;
+  if (mode === "supabase") return SUPABASE_BUCKET;
+  if (mode === "s3") return NEON_BUCKET;
+  return "local";
 }
+
+const s3Client =
+  mode === "s3"
+    ? new S3Client({
+        region: AWS_REGION,
+        endpoint: AWS_ENDPOINT,
+        credentials: {
+          accessKeyId: AWS_ACCESS_KEY_ID,
+          secretAccessKey: AWS_SECRET_ACCESS_KEY,
+        },
+        forcePathStyle: true,
+      })
+    : null;
 
 function safeLocalPath(storagePath: string): string {
   const clean = storagePath.replace(/\\/g, "/").replace(/^\/+/, "");
@@ -40,7 +71,10 @@ function safeLocalPath(storagePath: string): string {
 
 export async function putObject(storagePath: string, bytes: Uint8Array, contentType: string): Promise<void> {
   if (mode === "supabase") {
-    const url = `${SUPABASE_URL}/storage/v1/object/${encodeURIComponent(BUCKET)}/${storagePath.split("/").map(encodeURIComponent).join("/")}`;
+    const url = `${SUPABASE_URL}/storage/v1/object/${encodeURIComponent(SUPABASE_BUCKET)}/${storagePath
+      .split("/")
+      .map(encodeURIComponent)
+      .join("/")}`;
     const res = await fetch(url, {
       method: "POST",
       headers: {
@@ -58,6 +92,18 @@ export async function putObject(storagePath: string, bytes: Uint8Array, contentT
     }
     return;
   }
+  if (mode === "s3") {
+    await s3Client!.send(
+      new PutObjectCommand({
+        Bucket: NEON_BUCKET,
+        Key: storagePath,
+        Body: bytes,
+        ContentType: contentType,
+        CacheControl: "public, max-age=31536000, immutable",
+      }),
+    );
+    return;
+  }
   const full = safeLocalPath(storagePath);
   mkdirSync(path.dirname(full), { recursive: true });
   writeFileSync(full, Buffer.from(bytes));
@@ -66,13 +112,24 @@ export async function putObject(storagePath: string, bytes: Uint8Array, contentT
 export async function removeObject(storagePath: string): Promise<void> {
   if (!storagePath) return;
   if (mode === "supabase") {
-    const url = `${SUPABASE_URL}/storage/v1/object/${encodeURIComponent(BUCKET)}/${storagePath.split("/").map(encodeURIComponent).join("/")}`;
+    const url = `${SUPABASE_URL}/storage/v1/object/${encodeURIComponent(SUPABASE_BUCKET)}/${storagePath
+      .split("/")
+      .map(encodeURIComponent)
+      .join("/")}`;
     const res = await fetch(url, {
       method: "DELETE",
       headers: { Authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY },
     });
     if (!res.ok && res.status !== 404) {
       console.error(`[storage] suppression échouée (${res.status}) pour ${storagePath}`);
+    }
+    return;
+  }
+  if (mode === "s3") {
+    try {
+      await s3Client!.send(new DeleteObjectCommand({ Bucket: NEON_BUCKET, Key: storagePath }));
+    } catch (err) {
+      console.error(`[storage] suppression échouée pour ${storagePath}`, err);
     }
     return;
   }
@@ -88,12 +145,17 @@ export async function removeObject(storagePath: string): Promise<void> {
 
 export function publicUrl(storagePath: string): string {
   if (mode === "supabase") {
-    return `${SUPABASE_URL}/storage/v1/object/public/${encodeURIComponent(BUCKET)}/${storagePath.split("/").map(encodeURIComponent).join("/")}`;
+    return `${SUPABASE_URL}/storage/v1/object/public/${encodeURIComponent(SUPABASE_BUCKET)}/${storagePath
+      .split("/")
+      .map(encodeURIComponent)
+      .join("/")}`;
+  }
+  if (mode === "s3") {
+    return `${AWS_ENDPOINT}/${NEON_BUCKET}/${storagePath.split("/").map(encodeURIComponent).join("/")}`;
   }
   return `/uploads/${storagePath}`;
 }
 
-/** Lecture locale uniquement (dev sans Supabase). */
 export function readLocalObject(storagePath: string): Buffer | null {
   if (mode !== "local") return null;
   const full = safeLocalPath(storagePath);
@@ -101,8 +163,7 @@ export function readLocalObject(storagePath: string): Buffer | null {
   return readFileSync(full);
 }
 
-// Validation des images
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 Mo
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const ALLOWED_IMAGE_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",

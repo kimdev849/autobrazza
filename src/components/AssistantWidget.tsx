@@ -189,28 +189,6 @@ export default function AssistantWidget() {
 
   return (
     <>
-      {/* Bouton flottant */}
-      {!open && (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="Ouvrir Auto Brazza AI, votre conseiller automobile"
-          className="hidden sm:inline-flex fixed bottom-6 right-6 z-[60] items-center gap-2.5 rounded-full bg-[#142D4E] text-white shadow-[0_18px_40px_-14px_rgba(11,26,47,0.8)] ring-1 ring-white/15 pl-3 pr-4 sm:pl-4 sm:pr-5 py-3 hover:bg-[#1B3A63] active:scale-95 transition-all"
-        >
-          <span className="relative inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#3478C7]">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
-              <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.7A8 8 0 1 1 21 12Z" />
-              <path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01" strokeWidth="2.6" strokeLinecap="round" />
-            </svg>
-            <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-[#4ADE80] ring-2 ring-[#142D4E]" />
-          </span>
-          <span className="flex flex-col items-start leading-none">
-            <span className="font-heading font-bold text-sm">Auto Brazza AI</span>
-            <span className="hidden sm:block text-[10px] text-white/65 mt-1">Votre conseiller automobile</span>
-          </span>
-        </button>
-      )}
-
       {/* Fenêtre de discussion */}
       {open && (
         <div
@@ -363,8 +341,7 @@ export default function AssistantWidget() {
               </button>
             </form>
             <p className="mt-2 text-[10px] text-[#63625B] leading-snug text-center">
-              {aiConfigured ? "Assistant IA · réponses fondées sur le catalogue Auto Brazza." : "Assistant Auto Brazza · réponses issues du catalogue réel."}{" "}
-              Aucun véhicule n'est inventé.
+              {aiConfigured ? "Assistant IA · réponses fondées sur le catalogue Auto Brazza." : "Assistant Auto Brazza · réponses issues du catalogue réel."}
             </p>
           </div>
         </div>

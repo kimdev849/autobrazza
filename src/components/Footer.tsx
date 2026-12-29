@@ -24,8 +24,7 @@ export default function Footer() {
             </span>
           </div>
           <p className="text-sm text-white/70 leading-relaxed max-w-xs">
-            Présentation et vente de véhicules d'occasion à Brazzaville et à Pointe-Noire.
-            Des annonces claires, des photos réelles, un contact direct.
+            Vente de véhicules d'occasion à Brazzaville et Pointe-Noire.
           </p>
           <p className="mt-4 text-xs uppercase tracking-[0.2em] text-[#8FBEF0]">Brazzaville — Pointe-Noire</p>
         </div>
@@ -36,7 +35,6 @@ export default function Footer() {
             <li><Link to="/" className="hover:text-white transition-colors">Accueil</Link></li>
             <li><Link to="/vehicules" className="hover:text-white transition-colors">Nos véhicules</Link></li>
             <li><Link to="/comparateur" className="hover:text-white transition-colors">Comparateur</Link></li>
-            <li><Link to="/showroom" className="hover:text-white transition-colors">Showroom 3D</Link></li>
             <li><Link to="/a-propos" className="hover:text-white transition-colors">À propos</Link></li>
             <li><Link to="/contact" className="hover:text-white transition-colors">Contact</Link></li>
           </ul>

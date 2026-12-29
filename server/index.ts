@@ -41,6 +41,15 @@ app.use(
   }),
 );
 
+// Force l'encodage UTF-8 sur toutes les réponses JSON de l'API.
+app.use("*", async (c, next) => {
+  await next();
+  const ct = c.res.headers.get("content-type") || "";
+  if (ct.includes("application/json") && !/charset=/i.test(ct)) {
+    c.res.headers.set("content-type", "application/json; charset=UTF-8");
+  }
+});
+
 app.onError((err, c) => {
   if (err instanceof HttpError) return c.json({ error: err.message }, err.status as any);
   const msg = String((err as any)?.message || err);
@@ -73,7 +82,18 @@ app.get("/uploads/*", (c) => {
 // Health
 app.get("/api/health", async (c) => {
   await queryOne("SELECT 1 AS ok");
-  return c.json({ ok: true, db: "postgresql", storage: storageMode() });
+  return c.json({
+    ok: true,
+    db: "postgresql",
+    storage: storageMode(),
+    neon: {
+      auth: !!process.env.NEON_AUTH_BASE_URL,
+      aiGateway: !!process.env.NEON_AI_GATEWAY_BASE_URL,
+      realtime: !!process.env.NEON_REALTIME_URL,
+      functions: !!process.env.NEON_FUNCTION_HOST_SUFFIX,
+    },
+    cloudflare: !!(process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID),
+  });
 });
 
 // Assistant commercial IA (lecture seule sur le catalogue publié, limite de débit par IP)
@@ -420,5 +440,6 @@ await migrate();
 await seedFirstAdmin();
 console.log(`[db] PostgreSQL connecté — stockage photos : ${storageMode()}${storageMode() === "supabase" ? ` (bucket ${storageBucket()})` : " (dossier local server/uploads, développement uniquement)"}`);
 
-Bun.serve({ port, fetch: app.fetch });
-console.log(`Auto Brazza API running on http://127.0.0.1:${port}`);
+const hostname = process.env.HOST || (process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1");
+Bun.serve({ port, hostname, fetch: app.fetch });
+console.log(`Auto Brazza API running on http://${hostname}:${port}`);

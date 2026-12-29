@@ -35,7 +35,7 @@ export default function VehicleCard({ vehicle }: { vehicle: ApiVehicle }) {
               <circle cx="16.5" cy="17.5" r="1.6" />
               <path d="M9.2 17.5h5.6M3 14h18" />
             </svg>
-            <span className="text-xs font-medium uppercase tracking-wider">Photos à venir</span>
+
           </div>
         )}
         <span className={`absolute top-3 left-3 text-[11px] font-semibold px-2.5 py-1 rounded-full border backdrop-blur-sm ${status.cls}`}>

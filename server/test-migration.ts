@@ -42,7 +42,7 @@ check("historique des prix refusé sans jeton", (await j("/api/vehicles/1/price-
 
 console.log("2. Santé et FAQ");
 const health = await j("/api/health");
-check("base PostgreSQL + stockage", health.data?.db === "postgresql" && ["local", "supabase"].includes(health.data?.storage), health.data);
+check("base PostgreSQL + stockage", health.data?.db === "postgresql" && ["local", "supabase", "s3"].includes(health.data?.storage), health.data);
 const faqs0 = await j("/api/faqs");
 check("FAQ publiques présentes", Array.isArray(faqs0.data) && faqs0.data.length >= 3);
 const addFaq = await j("/api/faqs", { method: "POST", headers: H, body: JSON.stringify({ question: "Faites-vous des reprises de vehicules ?", answer: "Oui, parlez-en a un conseiller sur WhatsApp.", sort_order: 9, published: true }) });
@@ -91,7 +91,7 @@ check("upload photos (extérieur + intérieur)", up1.status === 201 && up2.statu
 check("première photo = principale", up1.data?.images?.[0]?.is_primary === 1 && up2.data?.images?.[0]?.category === "interior" && up2.data?.images?.[0]?.caption === "Sellerie cuir");
 const img1 = up1.data.images[0];
 const img2 = up2.data.images[0];
-const imgUrlRes = await fetch(B + img1.url);
+const imgUrlRes = await fetch(img1.url.startsWith("http") ? img1.url : B + img1.url);
 check("photo accessible via son URL", imgUrlRes.status === 200 && imgUrlRes.headers.get("content-type") === "image/jpeg");
 const badFile = new FormData();
 badFile.append("file", new Blob(["<svg onload=alert(1)>"], { type: "image/svg+xml" }), "x.svg");
@@ -176,7 +176,7 @@ for (const l of (await j("/api/assistant/leads", { headers: H })).data) await j(
 for (const id of [vid, sid]) await j(`/api/vehicles/${id}`, { method: "DELETE", headers: H });
 const after = await j("/api/vehicles?all=1", { headers: H });
 check("nettoyage : 0 véhicule, 0 demande", after.data.length === 0 && (await j("/api/assistant/leads", { headers: H })).data.length === 0);
-const fileGone = await fetch(B + replacedData.url);
+const fileGone = await fetch(replacedData.url.startsWith("http") ? replacedData.url : B + replacedData.url);
 check("fichier photo supprimé du stockage avec le véhicule", fileGone.status === 404);
 
 console.log(`\nRésultat : ${pass} OK, ${fail} échec(s)`);

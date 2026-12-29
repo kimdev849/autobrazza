@@ -2,7 +2,6 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://autobrazza.example.com/</loc></url>
   <url><loc>https://autobrazza.example.com/vehicules</loc></url>
-  <url><loc>https://autobrazza.example.com/showroom</loc></url>
   <url><loc>https://autobrazza.example.com/a-propos</loc></url>
   <url><loc>https://autobrazza.example.com/contact</loc></url>
 </urlset>

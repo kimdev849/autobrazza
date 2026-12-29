@@ -10,7 +10,7 @@ INSERT INTO site_settings (key, value) VALUES
   ('tiktok', 'https://www.tiktok.com/@auto_brazza'),
   ('facebook', ''),
   ('instagram', ''),
-  ('hero_title', 'La route vers votre prochaine voiture.'),
+  ('hero_title', 'Votre prochaine voiture vous attend peut-être ici.'),
   ('assistant_info', '')
 ON CONFLICT (key) DO NOTHING;
 

@@ -1,6 +1,6 @@
 // Auto Brazza — données des annonces
 //
-// IMPORTANT : ce fichier ne contient volontairement aucune annonce fictive.
+// Données de démonstration locales (désactivées en production).
 // Ajoutez ici les véhicules réellement disponibles (ou branchez un backend/CMS).
 // Ne jamais inventer de caractéristiques : ne renseigner que ce qui est vérifié.
 //

@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect } from "react";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { BrowserRouter, Routes, Route, useLocation, useNavigate, Navigate } from "react-router-dom";
 import Header from "./components/Header";
 import PageTransition from "./components/PageTransition";
 import Footer from "./components/Footer";
@@ -8,13 +8,13 @@ import ContactDock from "./components/ContactDock";
 import Home from "./pages/Home";
 import Catalog from "./pages/Catalog";
 import VehicleDetail from "./pages/VehicleDetail";
-import Showroom from "./pages/Showroom";
 import Compare from "./pages/Compare";
 import About from "./pages/About";
 import Contact from "./pages/Contact";
 import AdminLayout from "./admin/AdminLayout";
-import Login from "./admin/Login";
+import AdminLoginModal from "./admin/AdminLoginModal";
 import ProtectedRoute from "./admin/ProtectedRoute";
+import { ADMIN_LOGIN_EVENT } from "./lib/adminGate";
 const Dashboard = lazy(() => import("./admin/Dashboard"));
 const VehiclesAdmin = lazy(() => import("./admin/Vehicles"));
 const VehicleForm = lazy(() => import("./admin/VehicleForm"));
@@ -32,7 +32,6 @@ function AnimatedRoutes() {
         <Route path="/vehicules" element={<Catalog />} />
         <Route path="/vehicules/:slug" element={<VehicleDetail />} />
         <Route path="/comparateur" element={<Compare />} />
-        <Route path="/showroom" element={<Showroom />} />
         <Route path="/a-propos" element={<About />} />
         <Route path="/contact" element={<Contact />} />
       </Routes>
@@ -46,6 +45,29 @@ function ScrollToTop() {
     window.scrollTo(0, 0);
   }, [pathname]);
   return null;
+}
+
+/** Fenêtre de connexion intégrée : ouverte par le double-clic sur le logo, l'appui long tactile,
+ *  ou une tentative d'accès direct à /admin sans session valide. */
+function AdminLoginHost() {
+  const [open, setOpen] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const onOpen = () => setOpen(true);
+    window.addEventListener(ADMIN_LOGIN_EVENT, onOpen);
+    return () => window.removeEventListener(ADMIN_LOGIN_EVENT, onOpen);
+  }, []);
+
+  useEffect(() => {
+    if ((location.state as any)?.adminLogin) {
+      setOpen(true);
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location, navigate]);
+
+  return <AdminLoginModal open={open} onClose={() => setOpen(false)} />;
 }
 
 export default function App() {
@@ -64,13 +86,13 @@ export default function App() {
                 </Suspense>
               </main>
               <Footer />
-              <div className="h-[68px] sm:hidden" aria-hidden="true" />
+              <div className="h-16 sm:hidden" aria-hidden="true" />
               <ContactDock />
               <AssistantWidget />
             </div>
           }
         />
-        <Route path="/admin/login" element={<Login />} />
+        <Route path="/admin/login" element={<Navigate to="/" replace state={{ adminLogin: Date.now() }} />} />
         <Route
           path="/admin/*"
           element={
@@ -89,6 +111,7 @@ export default function App() {
           <Route path="faq" element={<Suspense fallback={<div className="p-8">Chargement…</div>}><FaqsAdmin /></Suspense>} />
         </Route>
       </Routes>
+      <AdminLoginHost />
     </BrowserRouter>
   );
 }

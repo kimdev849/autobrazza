@@ -1,12 +1,14 @@
 # Auto Brazza
 
-Plateforme automobile interactive : showroom 3D immersif, assistant commercial IA connecté au stock réel, catalogue intelligent, comparateur et contact direct (WhatsApp / appel), avec panneau d'administration complet.
+Plateforme automobile immersive, sans 3D : accueil photographique cinématographique, catalogue intelligent, assistant commercial IA connecté au stock réel, comparateur et contact direct (WhatsApp / appel), avec panneau d'administration complet.
+
+> Le showroom 3D est retiré temporairement. Il pourra revenir plus tard, avec des modèles 3D réalistes. Le site garde son expérience premium grâce à de vraies photographies, des transitions au défilement et une navigation mobile soignée.
 
 ## Architecture
 
 | Rôle | Technologie |
 |---|---|
-| Site (React, TypeScript, Showroom 3D, catalogue, assistant) | React 19 + Vite + Tailwind v4 + React Three Fiber |
+| Site (React, TypeScript, catalogue, assistant) | React 19 + Vite + Tailwind v4 |
 | Backend (API, administration, recherche, contrôle des données) | Bun + Hono (`server/`) |
 | Base de données (véhicules, FAQ, demandes, réglages, admins) | PostgreSQL — Supabase en production, PGlite en développement local |
 | Photos et galeries | Supabase Storage (bucket public `vehicles`) ; dossier local `server/uploads` en développement seulement |
@@ -14,6 +16,14 @@ Plateforme automobile interactive : showroom 3D immersif, assistant commercial I
 | Contact commercial | WhatsApp `https://wa.me/242067811462`, appel `tel:+242067811462` |
 
 Aucune base SQLite n'est utilisée. Un seul PostgreSQL sert de source de vérité.
+
+## Direction visuelle (sans 3D)
+
+- Accueil cinématographique : grande photographie d'ouverture, texte éditorial, transitions au défilement (révélation progressive, parallaxe légère).
+- Animations désactivées automatiquement si le visiteur préfère réduire les mouvements (`prefers-reduced-motion`) et parallaxe coupée sur petit écran pour rester fluide.
+- Les véhicules du catalogue sont toujours présentés avec leurs **photos réelles**. Aucune image générée ne représente un véhicule en vente.
+- Les photographies d'ambiance (`public/images/ambiance-*.jpg`, `hero-porsche.jpg`) servent uniquement au décor et sont légendées « Visuel d'ambiance ». Elles viennent d'Unsplash (licence Unsplash, usage commercial autorisé).
+- Les visuels 3D, les modèles `.glb` et les dépendances Three.js ont été retirés. Le dossier `public/models` n'existe plus.
 
 ## Démarrage en local (sans Supabase)
 
@@ -90,7 +100,11 @@ pg_restore --clean --if-exists --no-owner --dbname "$DATABASE_URL" backups/autob
 
 ## Administration
 
-- Adresse : http://127.0.0.1:5173/admin — identifiants : ceux définis dans `ADMIN_EMAIL` / `ADMIN_PASSWORD` (aucun identifiant par défaut dans le code ou la documentation).
+- Un seul site, un seul domaine : le public et l'administration vivent dans la même application.
+- Accès discret : double-clic sur le logo Auto Brazza (ou appui long sur écran tactile) pour ouvrir la fenêtre de connexion intégrée. Si une session valide existe, l'accès mène directement au tableau de bord.
+- Cette porte d'entrée n'est pas une sécurité : `/admin` reste protégé par la session, et chaque route API d'administration vérifie le jeton côté serveur (401 sinon). Un jeton expiré ou invalide est supprimé et la fenêtre de connexion s'ouvre.
+- Accès direct possible : http://127.0.0.1:5173/admin — identifiants : ceux définis dans `ADMIN_EMAIL` / `ADMIN_PASSWORD` (aucun identifiant par défaut dans le code ou la documentation).
+- Depuis le tableau de bord : lien « Voir le site public » et bouton « Déconnexion » (retour au site public).
 - Gestion des véhicules : identification, prix et prix négociable, caractéristiques, couleur, origine, état moteur et carrosserie, entretien, documents, date de disponibilité, équipements/options, statut, galerie photos (catégories, légende, texte alternatif, photo principale, ordre, remplacement, suppression), historique des prix.
 - FAQ de l'assistant (`/admin/faq`), demandes reçues depuis l'assistant (`/admin/demandes`) avec nom, téléphone, budget, véhicule recherché, source, statut et notes internes, paramètres du site dont les informations utilisées par l'IA, utilisateurs.
 
