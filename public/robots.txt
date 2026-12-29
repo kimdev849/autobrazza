@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://autobrazza.example.com/sitemap.xml
