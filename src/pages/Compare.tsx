@@ -39,9 +39,11 @@ export default function Compare() {
     { label: "Prix", value: (v) => formatFCFA(v.price), best: "price" },
     { label: "Année", value: (v) => String(v.year), best: "year" },
     { label: "Catégorie", value: (v) => v.category },
-    { label: "Kilométrage", value: (v) => formatKm(v.mileage ?? undefined) },
-    { label: "Boîte", value: (v) => v.transmission || "Non communiquée" },
-    { label: "Motorisation", value: (v) => v.engine || "Non communiquée" },
+    { label: "Version", value: (v) => v.version || "Non renseignée" },
+    { label: "Kilométrage", value: (v) => (v.mileage != null ? formatKm(v.mileage) : "Non renseigné") },
+    { label: "Boîte", value: (v) => v.transmission || "Non renseignée" },
+    { label: "Carburant", value: (v) => v.fuel || "Non renseigné" },
+    { label: "Motorisation", value: (v) => v.engine || "Non renseignée" },
     { label: "État", value: (v) => v.condition || "Non communiqué" },
     { label: "Localisation", value: (v) => v.location },
     {
@@ -184,7 +186,7 @@ export default function Compare() {
                             <div className="mt-3 flex flex-wrap gap-2">
                               <Link to={`/vehicules/${v.slug}`} className="btn btn-primary btn-sm">Voir la fiche</Link>
                               <a
-                                href={whatsappLink(vehicleEnquiryMessage(`${v.brand} ${v.model}`, String(v.id)))}
+                                href={whatsappLink(vehicleEnquiryMessage(`${v.brand} ${v.model}`, v.reference || String(v.id)))}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="btn btn-wa btn-sm"

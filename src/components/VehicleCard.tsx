@@ -59,7 +59,7 @@ export default function VehicleCard({ vehicle }: { vehicle: ApiVehicle }) {
         <div className="mt-5 pt-4 border-t border-[#E4DED2] flex items-center justify-between gap-3">
           <span className="font-heading font-bold text-lg text-[#142D4E]">{formatFCFA(vehicle.price)}</span>
           <a
-            href={whatsappLink(vehicleEnquiryMessage(name, String(vehicle.id)))}
+            href={whatsappLink(vehicleEnquiryMessage(name, vehicle.reference || String(vehicle.id)))}
             target="_blank"
             rel="noreferrer"
             aria-label={`Contacter Auto Brazza sur WhatsApp pour ${name}`}

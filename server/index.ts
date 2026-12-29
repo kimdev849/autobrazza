@@ -1,36 +1,82 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { readFileSync } from "fs";
-import { Database } from "bun:sqlite";
-import { db } from "./db";
-import { verifyPassword, signToken, verifyToken, authMiddleware } from "./auth";
-import { mkdirSync, writeFileSync, unlinkSync, existsSync } from "fs";
 import crypto from "crypto";
-import path from "path";
+import { readFileSync } from "fs";
+import { migrate, query, queryOne } from "./db";
+import { verifyPassword, hashPassword, signToken, authMiddleware, userFromRequest, seedFirstAdmin } from "./auth";
 import { handleAssistantChat, aiConfigured } from "./assistant";
-
-const UPLOADS_DIR = path.join(process.cwd(), "server", "uploads");
-mkdirSync(UPLOADS_DIR, { recursive: true });
+import {
+  listVehicles,
+  getVehicle,
+  createVehicle,
+  updateVehicle,
+  deleteVehicle,
+  getPriceHistory,
+  addVehicleImages,
+  updateVehicleImage,
+  replaceVehicleImage,
+  deleteVehicleImage,
+  reorderVehicleImages,
+  HttpError,
+} from "./models";
+import { storageMode, storageBucket, readLocalObject, MAX_IMAGE_BYTES } from "./storage";
 
 const app = new Hono();
 
-app.use("*", cors({ origin: ["http://127.0.0.1:5173", "http://localhost:5173"], credentials: true }));
+const allowedOrigins = (process.env.CORS_ORIGIN || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
 
-// Static uploads
-app.get("/uploads/:filename", (c) => {
-  const filename = c.req.param("filename");
-  const filePath = path.join(UPLOADS_DIR, filename);
-  if (!existsSync(filePath)) return c.text("Not found", 404);
-  const buf = readFileSync(filePath);
-  const ext = filename.split(".").pop()?.toLowerCase() || "jpg";
+app.use(
+  "*",
+  cors({
+    origin: (origin) => {
+      if (!origin) return null;
+      if (allowedOrigins.includes(origin)) return origin;
+      if (/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) return origin;
+      return null;
+    },
+    credentials: true,
+  }),
+);
+
+app.onError((err, c) => {
+  if (err instanceof HttpError) return c.json({ error: err.message }, err.status as any);
+  const msg = String((err as any)?.message || err);
+  if ((err as any)?.code === "23505" || (err as any)?.code === "23505") return c.json({ error: "Cette valeur existe déjà." }, 409);
+  if ((err as any)?.code === "23503") return c.json({ error: "Référence liée introuvable." }, 400);
+  if ((err as any)?.code === "23514") return c.json({ error: "Valeur refusée par les règles de validation." }, 400);
+  console.error("[api] erreur :", msg);
+  return c.json({ error: "Erreur serveur." }, 500);
+});
+
+// Fichiers locaux (développement uniquement, quand Supabase Storage n'est pas configuré)
+app.get("/uploads/*", (c) => {
+  const raw = c.req.path.replace(/^\/uploads\//, "");
+  let storagePath: string;
+  try {
+    storagePath = decodeURIComponent(raw);
+  } catch {
+    return c.text("Not found", 404);
+  }
+  const buf = readLocalObject(storagePath);
+  if (!buf) return c.text("Not found", 404);
+  const ext = storagePath.split(".").pop()?.toLowerCase() || "jpg";
   const mime = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
-  return c.body(buf, 200, { "Content-Type": mime });
+  return c.body(new Uint8Array(buf), 200, {
+    "Content-Type": mime,
+    "Cache-Control": "public, max-age=31536000, immutable",
+  });
 });
 
 // Health
-app.get("/api/health", (c) => c.json({ ok: true }));
+app.get("/api/health", async (c) => {
+  await queryOne("SELECT 1 AS ok");
+  return c.json({ ok: true, db: "postgresql", storage: storageMode() });
+});
 
-// Assistant commercial IA (lecture seule sur le catalogue, limite de debit par IP)
+// Assistant commercial IA (lecture seule sur le catalogue publié, limite de débit par IP)
 app.get("/api/assistant/status", (c) => c.json({ aiConfigured: aiConfigured() }));
 app.post("/api/assistant/chat", async (c) => {
   let body: unknown;
@@ -47,45 +93,65 @@ app.post("/api/assistant/chat", async (c) => {
 
 // Auth
 app.post("/api/auth/login", async (c) => {
-  const { email, password } = await c.req.json();
-  const user = db.query("SELECT * FROM users WHERE email = ?").get(email) as any;
-  if (!user) return c.json({ error: "Invalid credentials" }, 401);
-  const ok = await verifyPassword(password, user.salt, user.password_hash);
-  if (!ok) return c.json({ error: "Invalid credentials" }, 401);
-  const token = signToken({ sub: user.id, email: user.email, role: user.role, exp: Math.floor(Date.now() / 1000) + 7 * 24 * 3600 });
+  const { email, password } = await c.req.json().catch(() => ({ email: "", password: "" }));
+  const user = await queryOne("SELECT * FROM admin_users WHERE lower(email) = lower($1)", [String(email || "").trim()]);
+  if (!user) return c.json({ error: "Identifiants incorrects." }, 401);
+  const ok = await verifyPassword(String(password || ""), user.salt, user.password_hash);
+  if (!ok) return c.json({ error: "Identifiants incorrects." }, 401);
+  const token = signToken({
+    sub: user.id,
+    email: user.email,
+    role: user.role,
+    exp: Math.floor(Date.now() / 1000) + 7 * 24 * 3600,
+  });
   return c.json({ token, user: { id: user.id, email: user.email, role: user.role } });
 });
 
-app.get("/api/auth/me", authMiddleware, (c) => {
-  return c.json({ user: c.get("user") });
-});
+app.get("/api/auth/me", authMiddleware, (c) => c.json({ user: c.get("user") }));
 
-// Settings
-app.get("/api/settings", (c) => {
-  const rows = db.query("SELECT key, value FROM settings").all() as { key: string; value: string }[];
+// Settings (liste blanche de clés publiques)
+const SETTING_KEYS = new Set([
+  "site_name",
+  "phone",
+  "whatsapp",
+  "email",
+  "location",
+  "tiktok",
+  "facebook",
+  "instagram",
+  "hero_title",
+  "assistant_info",
+]);
+
+app.get("/api/settings", async (c) => {
+  const rows = await query<{ key: string; value: string }>("SELECT key, value FROM site_settings");
   const out: Record<string, string> = {};
   for (const r of rows) out[r.key] = r.value;
   return c.json(out);
 });
 
 app.put("/api/settings", authMiddleware, async (c) => {
-  const body = await c.req.json();
-  const stmt = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
-  for (const [k, v] of Object.entries(body)) {
-    if (typeof v === "string") stmt.run(k, v);
+  const body = await c.req.json().catch(() => ({}));
+  for (const [k, v] of Object.entries(body || {})) {
+    if (!SETTING_KEYS.has(k) || typeof v !== "string") continue;
+    await query(
+      `INSERT INTO site_settings (key, value, updated_at) VALUES ($1, $2, now())
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+      [k, v],
+    );
   }
   return c.json({ ok: true });
 });
 
 // FAQ publiques (utilisées par l'assistant)
-app.get("/api/faqs", (c) => {
-  const rows = db.query("SELECT id, question, answer FROM faqs WHERE published = 1 ORDER BY sort_order ASC, id ASC").all();
+app.get("/api/faqs", async (c) => {
+  const rows = await query("SELECT id, question, answer FROM assistant_faq WHERE published = TRUE ORDER BY sort_order ASC, id ASC");
   return c.json(rows);
 });
 
 // FAQ — administration
-app.get("/api/faqs/all", authMiddleware, (c) => {
-  const rows = db.query("SELECT * FROM faqs ORDER BY sort_order ASC, id ASC").all();
+app.get("/api/faqs/all", authMiddleware, async (c) => {
+  const rows = await query("SELECT * FROM assistant_faq ORDER BY sort_order ASC, id ASC");
   return c.json(rows);
 });
 
@@ -94,254 +160,265 @@ app.post("/api/faqs", authMiddleware, async (c) => {
   const question = String(body.question || "").trim();
   const answer = String(body.answer || "").trim();
   if (!question || !answer) return c.json({ error: "Question et réponse obligatoires." }, 400);
-  const info = db
-    .prepare("INSERT INTO faqs (question, answer, sort_order, published) VALUES (?, ?, ?, ?)")
-    .run(question, answer, body.sort_order != null ? Number(body.sort_order) : 0, body.published === false || body.published === 0 ? 0 : 1);
-  const row = db.query("SELECT * FROM faqs WHERE id = ?").get(info.lastInsertRowid);
+  const row = await queryOne(
+    "INSERT INTO assistant_faq (question, answer, sort_order, published) VALUES ($1, $2, $3, $4) RETURNING *",
+    [question, answer, body.sort_order != null ? Number(body.sort_order) || 0 : 0, !(body.published === false || body.published === 0)],
+  );
   return c.json(row, 201);
 });
 
 app.put("/api/faqs/:id", authMiddleware, async (c) => {
   const id = Number(c.req.param("id"));
-  const existing = db.query("SELECT * FROM faqs WHERE id = ?").get(id) as any;
+  const existing = await queryOne("SELECT * FROM assistant_faq WHERE id = $1", [id]);
   if (!existing) return c.json({ error: "Not found" }, 404);
   const body = await c.req.json();
   const question = String(body.question ?? existing.question).trim();
   const answer = String(body.answer ?? existing.answer).trim();
   if (!question || !answer) return c.json({ error: "Question et réponse obligatoires." }, 400);
-  db.prepare("UPDATE faqs SET question = ?, answer = ?, sort_order = ?, published = ? WHERE id = ?").run(
-    question,
-    answer,
-    body.sort_order != null ? Number(body.sort_order) : existing.sort_order,
-    body.published != null ? (body.published ? 1 : 0) : existing.published,
-    id,
+  const row = await queryOne(
+    `UPDATE assistant_faq SET question = $1, answer = $2, sort_order = $3, published = $4, updated_at = now()
+     WHERE id = $5 RETURNING *`,
+    [
+      question,
+      answer,
+      body.sort_order != null ? Number(body.sort_order) || 0 : existing.sort_order,
+      body.published != null ? Boolean(body.published) : existing.published,
+      id,
+    ],
   );
-  return c.json(db.query("SELECT * FROM faqs WHERE id = ?").get(id));
+  return c.json(row);
 });
 
-app.delete("/api/faqs/:id", authMiddleware, (c) => {
-  const id = Number(c.req.param("id"));
-  db.prepare("DELETE FROM faqs WHERE id = ?").run(id);
+app.delete("/api/faqs/:id", authMiddleware, async (c) => {
+  await query("DELETE FROM assistant_faq WHERE id = $1", [Number(c.req.param("id"))]);
   return c.json({ ok: true });
 });
 
-// Demandes reçues depuis l'assistant — administration
-app.get("/api/assistant/leads", authMiddleware, (c) => {
-  const rows = db.query("SELECT * FROM assistant_leads ORDER BY created_at DESC, id DESC LIMIT 200").all();
+/* ------------------------------------------------------------------ */
+/* Demandes / prospects (administration uniquement)                    */
+/* ------------------------------------------------------------------ */
+
+app.get("/api/assistant/leads", authMiddleware, async (c) => {
+  const rows = await query("SELECT * FROM assistant_leads ORDER BY created_at DESC, id DESC LIMIT 300");
   return c.json(rows);
 });
 
 app.put("/api/assistant/leads/:id", authMiddleware, async (c) => {
   const id = Number(c.req.param("id"));
+  const existing = await queryOne("SELECT * FROM assistant_leads WHERE id = $1", [id]);
+  if (!existing) return c.json({ error: "Not found" }, 404);
   const body = await c.req.json().catch(() => ({}));
-  const status = body.status === "handled" ? "handled" : "new";
-  db.prepare("UPDATE assistant_leads SET status = ? WHERE id = ?").run(status, id);
-  return c.json(db.query("SELECT * FROM assistant_leads WHERE id = ?").get(id));
+  const status = body.status !== undefined ? (body.status === "handled" ? "handled" : "new") : existing.status;
+  const source = ["site", "assistant", "whatsapp"].includes(body.source) ? body.source : existing.source;
+  let budget = existing.budget_xaf;
+  if (body.budget_xaf !== undefined) {
+    if (body.budget_xaf === null || body.budget_xaf === "") budget = null;
+    else {
+      const n = Number(body.budget_xaf);
+      if (!Number.isFinite(n) || n < 0) return c.json({ error: "Budget invalide." }, 400);
+      budget = Math.round(n);
+    }
+  }
+  const txt = (v: unknown, cur: unknown) => (v === undefined ? cur : v === null || String(v).trim() === "" ? null : String(v).trim());
+  const row = await queryOne(
+    `UPDATE assistant_leads SET status = $1, internal_notes = $2, prospect_name = $3, prospect_phone = $4,
+       budget_xaf = $5, vehicle_interested = $6, source = $7, updated_at = now()
+     WHERE id = $8 RETURNING *`,
+    [
+      status,
+      txt(body.internal_notes, existing.internal_notes),
+      txt(body.prospect_name, existing.prospect_name),
+      txt(body.prospect_phone, existing.prospect_phone),
+      budget,
+      txt(body.vehicle_interested, existing.vehicle_interested),
+      source,
+      id,
+    ],
+  );
+  return c.json(row);
 });
 
-app.delete("/api/assistant/leads/:id", authMiddleware, (c) => {
-  const id = Number(c.req.param("id"));
-  db.prepare("DELETE FROM assistant_leads WHERE id = ?").run(id);
+app.delete("/api/assistant/leads/:id", authMiddleware, async (c) => {
+  await query("DELETE FROM assistant_leads WHERE id = $1", [Number(c.req.param("id"))]);
   return c.json({ ok: true });
 });
 
-// Vehicles list
-app.get("/api/vehicles", (c) => {
-  const all = c.req.query("all") === "1";
-  const authHeader = c.req.header("authorization") || "";
-  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
-  const user = verifyToken(token);
+/* ------------------------------------------------------------------ */
+/* Véhicules                                                           */
+/* ------------------------------------------------------------------ */
+
+app.get("/api/vehicles", async (c) => {
+  const user = userFromRequest(c);
   const isAdmin = !!user;
-
-  const category = c.req.query("category");
-  const q = c.req.query("q");
-  const minPrice = c.req.query("minPrice");
-  const maxPrice = c.req.query("maxPrice");
-  const minYear = c.req.query("minYear");
-  const status = c.req.query("status");
-
-  let sql = "SELECT * FROM vehicles";
-  const where: string[] = [];
-  const params: any[] = [];
-
-  if (!(all && isAdmin)) {
-    if (status) { where.push("status = ?"); params.push(status); }
-    else { where.push("status = 'published'"); }
-  } else if (status) {
-    where.push("status = ?"); params.push(status);
-  }
-
-  if (category) { where.push("category = ?"); params.push(category); }
-  if (q) { where.push("(brand LIKE ? OR model LIKE ?)"); params.push(`%${q}%`, `%${q}%`); }
-  if (minPrice) { where.push("price >= ?"); params.push(Number(minPrice)); }
-  if (maxPrice) { where.push("price <= ?"); params.push(Number(maxPrice)); }
-  if (minYear) { where.push("year >= ?"); params.push(Number(minYear)); }
-
-  if (where.length) sql += " WHERE " + where.join(" AND ");
-  const sort = c.req.query("sort") || "recent";
-  if (sort === "price-asc") sql += " ORDER BY price ASC";
-  else if (sort === "price-desc") sql += " ORDER BY price DESC";
-  else sql += " ORDER BY sort_order ASC, added_at DESC";
-
-  const vehicles = db.query(sql).all(...params) as any[];
-  // attach images
-  const imgStmt = db.prepare("SELECT * FROM vehicle_images WHERE vehicle_id = ? ORDER BY sort_order ASC, id ASC");
-  const out = vehicles.map((v) => {
-    const images = imgStmt.all(v.id) as any[];
-    return { ...v, images, photos: images.map((i) => i.url), available: v.status !== "sold" };
+  const all = c.req.query("all") === "1";
+  const num = (k: string) => {
+    const v = c.req.query(k);
+    if (v == null || v === "") return undefined;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : undefined;
+  };
+  const vehicles = await listVehicles({
+    includeAll: all && isAdmin,
+    filters: {
+      category: c.req.query("category"),
+      q: c.req.query("q"),
+      minPrice: num("minPrice"),
+      maxPrice: num("maxPrice"),
+      minYear: num("minYear"),
+      maxMileage: num("maxMileage"),
+      transmission: c.req.query("transmission"),
+      fuel: c.req.query("fuel"),
+      negotiable: c.req.query("negotiable"),
+      status: c.req.query("status"),
+      sort: c.req.query("sort"),
+    },
+    limit: num("limit"),
   });
-  return c.json(out);
+  return c.json(vehicles);
 });
 
-app.get("/api/vehicles/:slug", (c) => {
-  const slug = c.req.param("slug");
-  const v = db.query("SELECT * FROM vehicles WHERE slug = ?").get(slug) as any;
+app.get("/api/vehicles/:slug", async (c) => {
+  const key = c.req.param("slug");
+  const user = userFromRequest(c);
+  const v = await getVehicle(key, { includeUnpublished: !!user });
   if (!v) return c.json({ error: "Not found" }, 404);
-  const images = db.query("SELECT * FROM vehicle_images WHERE vehicle_id = ? ORDER BY sort_order ASC, id ASC").all(v.id) as any[];
-  // increment views
-  db.prepare("UPDATE vehicles SET views = views + 1 WHERE id = ?").run(v.id);
-  return c.json({ ...v, images, photos: images.map((i: any) => i.url), available: v.status !== "sold" });
+  if (v.status === "published") {
+    await query("UPDATE vehicles SET views = views + 1 WHERE id = $1", [v.id]);
+    v.views += 1;
+  }
+  return c.json(v);
 });
 
-// Create vehicle
 app.post("/api/vehicles", authMiddleware, async (c) => {
   const body = await c.req.json();
-  const slug = body.slug || `${body.brand}-${body.model}-${body.year}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-  const stmt = db.prepare(`INSERT INTO vehicles (slug, brand, model, year, price, category, mileage, engine, transmission, condition, location, description, status, sort_order)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const info = stmt.run(
-    slug,
-    body.brand,
-    body.model,
-    Number(body.year),
-    Number(body.price),
-    body.category,
-    body.mileage != null ? Number(body.mileage) : null,
-    body.engine || null,
-    body.transmission || null,
-    body.condition || null,
-    body.location || "Brazzaville",
-    body.description || "",
-    body.status || "draft",
-    body.sort_order != null ? Number(body.sort_order) : 0
-  );
-  const v = db.query("SELECT * FROM vehicles WHERE id = ?").get(info.lastInsertRowid) as any;
+  const v = await createVehicle(body, c.get("user")?.email || null);
   return c.json(v, 201);
 });
 
 app.put("/api/vehicles/:id", authMiddleware, async (c) => {
   const id = Number(c.req.param("id"));
   const body = await c.req.json();
-  const existing = db.query("SELECT * FROM vehicles WHERE id = ?").get(id) as any;
-  if (!existing) return c.json({ error: "Not found" }, 404);
-  const slug = body.slug || existing.slug;
-  db.prepare(`UPDATE vehicles SET slug=?, brand=?, model=?, year=?, price=?, category=?, mileage=?, engine=?, transmission=?, condition=?, location=?, description=?, status=?, sort_order=?, updated_at=datetime('now') WHERE id=?`)
-    .run(
-      slug,
-      body.brand ?? existing.brand,
-      body.model ?? existing.model,
-      body.year != null ? Number(body.year) : existing.year,
-      body.price != null ? Number(body.price) : existing.price,
-      body.category ?? existing.category,
-      body.mileage != null ? Number(body.mileage) : existing.mileage,
-      body.engine !== undefined ? body.engine : existing.engine,
-      body.transmission !== undefined ? body.transmission : existing.transmission,
-      body.condition !== undefined ? body.condition : existing.condition,
-      body.location ?? existing.location,
-      body.description !== undefined ? body.description : existing.description,
-      body.status ?? existing.status,
-      body.sort_order != null ? Number(body.sort_order) : existing.sort_order,
-      id
-    );
-  const v = db.query("SELECT * FROM vehicles WHERE id = ?").get(id) as any;
+  const v = await updateVehicle(id, body, c.get("user")?.email || null);
   return c.json(v);
 });
 
-app.delete("/api/vehicles/:id", authMiddleware, (c) => {
-  const id = Number(c.req.param("id"));
-  // delete images files
-  const imgs = db.query("SELECT url FROM vehicle_images WHERE vehicle_id = ?").all(id) as any[];
-  for (const img of imgs) {
-    const filePath = path.join(process.cwd(), "server", img.url.replace(/^\//, ""));
-    if (existsSync(filePath)) try { unlinkSync(filePath); } catch {}
-  }
-  db.prepare("DELETE FROM vehicles WHERE id = ?").run(id);
+app.delete("/api/vehicles/:id", authMiddleware, async (c) => {
+  await deleteVehicle(Number(c.req.param("id")));
   return c.json({ ok: true });
 });
 
-// Image upload
+app.get("/api/vehicles/:id/price-history", authMiddleware, async (c) => {
+  const rows = await getPriceHistory(Number(c.req.param("id")));
+  return c.json(rows);
+});
+
+/* ------------------------------------------------------------------ */
+/* Photos (Supabase Storage, ou stockage local en dev)                 */
+/* ------------------------------------------------------------------ */
+
 app.post("/api/vehicles/:id/images", authMiddleware, async (c) => {
   const id = Number(c.req.param("id"));
-  const v = db.query("SELECT * FROM vehicles WHERE id = ?").get(id) as any;
-  if (!v) return c.json({ error: "Not found" }, 404);
-  const body = await c.req.parseBody();
-  const files = Array.isArray(body.file) ? body.file : [body.file];
-  const uploaded: string[] = [];
-  for (const f of files) {
-    if (!(f instanceof File)) continue;
-    const ext = (f.name.split(".").pop() || "jpg").toLowerCase();
-    const filename = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-    const buf = await f.arrayBuffer();
-    writeFileSync(path.join(UPLOADS_DIR, filename), Buffer.from(buf));
-    const url = `/uploads/${filename}`;
-    const isPrimary = uploaded.length === 0 && (db.query("SELECT COUNT(*) as c FROM vehicle_images WHERE vehicle_id = ?").get(id) as any).c === 0 ? 1 : 0;
-    db.prepare("INSERT INTO vehicle_images (vehicle_id, url, sort_order, is_primary) VALUES (?, ?, ?, ?)").run(id, url, 0, isPrimary);
-    uploaded.push(url);
-  }
-  return c.json({ uploaded });
-});
-
-app.delete("/api/vehicles/:id/images/:imageId", authMiddleware, (c) => {
-  const imageId = Number(c.req.param("imageId"));
-  const img = db.query("SELECT * FROM vehicle_images WHERE id = ?").get(imageId) as any;
-  if (!img) return c.json({ error: "Not found" }, 404);
-  const filePath = path.join(process.cwd(), "server", img.url.replace(/^\//, ""));
-  if (existsSync(filePath)) try { unlinkSync(filePath); } catch {}
-  db.prepare("DELETE FROM vehicle_images WHERE id = ?").run(imageId);
-  return c.json({ ok: true });
+  const body = await c.req.parseBody({ all: true });
+  const raw = body.file ?? body.files;
+  const files = (Array.isArray(raw) ? raw : [raw]).filter((f): f is File => f instanceof File);
+  if (!files.length) return c.json({ error: "Aucun fichier reçu." }, 400);
+  if (files.some((f) => f.size > MAX_IMAGE_BYTES)) return c.json({ error: "Image trop lourde (5 Mo maximum)." }, 400);
+  const images = await addVehicleImages(id, files, {
+    category: typeof body.category === "string" ? body.category : undefined,
+    caption: typeof body.caption === "string" ? body.caption : undefined,
+    alt_text: typeof body.alt_text === "string" ? body.alt_text : undefined,
+  });
+  return c.json({ images }, 201);
 });
 
 app.put("/api/vehicles/:id/images/reorder", authMiddleware, async (c) => {
-  const body = await c.req.json();
-  const items: { id: number; sort_order: number; is_primary?: boolean }[] = body.items || [];
-  for (const it of items) {
-    db.prepare("UPDATE vehicle_images SET sort_order = ?, is_primary = ? WHERE id = ?").run(it.sort_order, it.is_primary ? 1 : 0, it.id);
-  }
+  const id = Number(c.req.param("id"));
+  const body = await c.req.json().catch(() => ({}));
+  await reorderVehicleImages(id, body.items || []);
   return c.json({ ok: true });
 });
 
-// Stats
-app.get("/api/stats", authMiddleware, (c) => {
-  const total = (db.query("SELECT COUNT(*) as c FROM vehicles").get() as any).c;
-  const published = (db.query("SELECT COUNT(*) as c FROM vehicles WHERE status='published'").get() as any).c;
-  const sold = (db.query("SELECT COUNT(*) as c FROM vehicles WHERE status='sold'").get() as any).c;
-  const drafts = (db.query("SELECT COUNT(*) as c FROM vehicles WHERE status='draft'").get() as any).c;
-  const views = (db.query("SELECT COALESCE(SUM(views),0) as v FROM vehicles").get() as any).v;
-  const top = db.query("SELECT id, brand, model, views FROM vehicles ORDER BY views DESC LIMIT 5").all();
-  const leadsTotal = (db.query("SELECT COUNT(*) as c FROM assistant_leads").get() as any).c;
-  const leadsNew = (db.query("SELECT COUNT(*) as c FROM assistant_leads WHERE status = 'new'").get() as any).c;
-  return c.json({ total, published, sold, drafts, views, top, leadsTotal, leadsNew });
+app.put("/api/vehicles/:id/images/:imageId", authMiddleware, async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const img = await updateVehicleImage(Number(c.req.param("id")), Number(c.req.param("imageId")), body);
+  return c.json(img);
 });
 
-// Users management (admin)
-app.get("/api/users", authMiddleware, (c) => {
-  const users = db.query("SELECT id, email, role, created_at FROM users").all();
+app.post("/api/vehicles/:id/images/:imageId/replace", authMiddleware, async (c) => {
+  const body = await c.req.parseBody();
+  const file = body.file;
+  if (!(file instanceof File)) return c.json({ error: "Aucun fichier reçu." }, 400);
+  const img = await replaceVehicleImage(Number(c.req.param("id")), Number(c.req.param("imageId")), file);
+  return c.json(img);
+});
+
+app.delete("/api/vehicles/:id/images/:imageId", authMiddleware, async (c) => {
+  await deleteVehicleImage(Number(c.req.param("id")), Number(c.req.param("imageId")));
+  return c.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* Statistiques et utilisateurs admin                                  */
+/* ------------------------------------------------------------------ */
+
+app.get("/api/stats", authMiddleware, async (c) => {
+  const counts = await queryOne(
+    `SELECT COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE status = 'published')::int AS published,
+            COUNT(*) FILTER (WHERE status = 'reserved')::int AS reserved,
+            COUNT(*) FILTER (WHERE status = 'sold')::int AS sold,
+            COUNT(*) FILTER (WHERE status = 'draft')::int AS drafts,
+            COALESCE(SUM(views), 0)::int AS views
+     FROM vehicles`,
+  );
+  const top = await query("SELECT id, brand, model, views FROM vehicles ORDER BY views DESC LIMIT 5");
+  const leads = await queryOne(
+    "SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'new')::int AS new FROM assistant_leads",
+  );
+  return c.json({
+    total: counts?.total ?? 0,
+    published: counts?.published ?? 0,
+    reserved: counts?.reserved ?? 0,
+    sold: counts?.sold ?? 0,
+    drafts: counts?.drafts ?? 0,
+    views: counts?.views ?? 0,
+    top,
+    leadsTotal: leads?.total ?? 0,
+    leadsNew: leads?.new ?? 0,
+  });
+});
+
+app.get("/api/users", authMiddleware, async (c) => {
+  const users = await query("SELECT id, email, role, created_at FROM admin_users ORDER BY id ASC");
   return c.json(users);
 });
 
 app.post("/api/users", authMiddleware, async (c) => {
-  const { email, password, role } = await c.req.json();
+  const { email, password } = await c.req.json().catch(() => ({ email: "", password: "" }));
+  const mail = String(email || "").trim().toLowerCase();
+  const pwd = String(password || "");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return c.json({ error: "Email invalide." }, 400);
+  if (pwd.length < 12) return c.json({ error: "Mot de passe trop court (12 caractères minimum)." }, 400);
+  const exists = await queryOne("SELECT 1 FROM admin_users WHERE lower(email) = lower($1)", [mail]);
+  if (exists) return c.json({ error: "Cet email existe déjà." }, 409);
   const salt = crypto.randomUUID();
-  const { hashPassword } = await import("./db");
-  const hash = await hashPassword(password, salt);
-  try {
-    const info = db.prepare("INSERT INTO users (email, password_hash, salt, role) VALUES (?, ?, ?, ?)").run(email, hash, salt, role || "admin");
-    return c.json({ id: info.lastInsertRowid, email, role: role || "admin" }, 201);
-  } catch (e: any) {
-    return c.json({ error: e.message }, 400);
-  }
+  const hash = await hashPassword(pwd, salt);
+  const row = await queryOne(
+    "INSERT INTO admin_users (email, password_hash, salt, role) VALUES ($1, $2, $3, 'admin') RETURNING id, email, role",
+    [mail, hash, salt],
+  );
+  return c.json(row, 201);
 });
 
+/* ------------------------------------------------------------------ */
+/* Démarrage                                                           */
+/* ------------------------------------------------------------------ */
+
 const port = Number(process.env.PORT) || 3001;
+
+await migrate();
+await seedFirstAdmin();
+console.log(`[db] PostgreSQL connecté — stockage photos : ${storageMode()}${storageMode() === "supabase" ? ` (bucket ${storageBucket()})` : " (dossier local server/uploads, développement uniquement)"}`);
+
 Bun.serve({ port, fetch: app.fetch });
 console.log(`Auto Brazza API running on http://127.0.0.1:${port}`);

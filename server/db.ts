@@ -1,133 +1,110 @@
-import { Database } from "bun:sqlite";
-import { mkdirSync } from "fs";
+import { Pool, type PoolClient, types } from "pg";
+import { readFileSync, readdirSync } from "fs";
 import path from "path";
 
-const DB_PATH = path.join(process.cwd(), "server", "autobrazza.db");
-mkdirSync(path.join(process.cwd(), "server"), { recursive: true });
+// BIGINT (int8) -> number pour les compteurs (COUNT) et identifiants.
+types.setTypeParser(20, (v) => Number(v));
 
-export const db = new Database(DB_PATH, { create: true });
-
-db.exec(`
-  PRAGMA journal_mode = WAL;
-  CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    email TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL,
-    salt TEXT NOT NULL,
-    role TEXT NOT NULL DEFAULT 'admin',
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-  CREATE TABLE IF NOT EXISTS vehicles (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    slug TEXT UNIQUE NOT NULL,
-    brand TEXT NOT NULL,
-    model TEXT NOT NULL,
-    year INTEGER NOT NULL,
-    price INTEGER NOT NULL,
-    category TEXT NOT NULL,
-    mileage INTEGER,
-    engine TEXT,
-    transmission TEXT,
-    condition TEXT,
-    location TEXT NOT NULL DEFAULT 'Brazzaville',
-    description TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'draft',
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    views INTEGER NOT NULL DEFAULT 0,
-    added_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-  CREATE TABLE IF NOT EXISTS vehicle_images (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    vehicle_id INTEGER NOT NULL,
-    url TEXT NOT NULL,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    is_primary INTEGER NOT NULL DEFAULT 0,
-    FOREIGN KEY (vehicle_id) REFERENCES vehicles(id) ON DELETE CASCADE
-  );
-  CREATE TABLE IF NOT EXISTS settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS faqs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    question TEXT NOT NULL,
-    answer TEXT NOT NULL,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    published INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-  CREATE TABLE IF NOT EXISTS assistant_leads (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    message TEXT NOT NULL,
-    label TEXT NOT NULL DEFAULT '',
-    vehicle_id INTEGER,
-    vehicle_name TEXT,
-    status TEXT NOT NULL DEFAULT 'new',
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-`);
-
-// Seed default settings
-const defaultSettings: Record<string, string> = {
-  site_name: "Auto Brazza",
-  phone: "+242 06 781 14 62",
-  whatsapp: "242067811462",
-  email: "",
-  location: "Brazzaville | Pointe-Noire",
-  tiktok: "https://www.tiktok.com/@auto_brazza",
-  facebook: "",
-  instagram: "",
-  hero_title: "La route vers votre prochaine voiture.",
-  assistant_info: "",
-};
-const insertSetting = db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)");
-for (const [k, v] of Object.entries(defaultSettings)) insertSetting.run(k, v);
-
-// Seed a few neutral, factual FAQs if the table is empty (editable in the admin).
-const faqCount = db.query("SELECT COUNT(*) as c FROM faqs").get() as { c: number };
-if (faqCount.c === 0) {
-  const seedFaq = db.prepare("INSERT INTO faqs (question, answer, sort_order, published) VALUES (?, ?, ?, 1)");
-  seedFaq.run(
-    "Comment contacter Auto Brazza ?",
-    "Vous pouvez nous écrire sur WhatsApp ou nous appeler au +242 06 781 14 62. Le bouton WhatsApp présent sur chaque annonce prépare un message avec la référence du véhicule.",
-    1,
-  );
-  seedFaq.run(
-    "Les véhicules présentés sont-ils disponibles ?",
-    "Seuls les véhicules dont le statut est « Disponible » sont publiés dans le catalogue. Un véhicule vendu ou réservé n'est plus proposé.",
-    2,
-  );
-  seedFaq.run(
-    "Puis-je demander plus de photos ou de détails ?",
-    "Chaque annonce montre les photos réelles du véhicule. Pour demander des détails supplémentaires, contactez-nous sur WhatsApp en indiquant la référence du véhicule.",
-    3,
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  throw new Error(
+    "DATABASE_URL manquant. Renseignez la chaîne de connexion PostgreSQL Supabase dans .env (voir .env.example).",
   );
 }
 
-// Seed admin user if none
-const count = db.query("SELECT COUNT(*) as c FROM users").get() as { c: number };
-if (count.c === 0) {
-  const salt = crypto.randomUUID();
-  const hash = await hashPassword("admin123", salt);
-  db.prepare("INSERT INTO users (email, password_hash, salt, role) VALUES (?, ?, ?, ?)").run(
-    "admin@autobrazza.com",
-    hash,
-    salt,
-    "admin"
-  );
-  console.log("Seeded admin user: admin@autobrazza.com / admin123");
+const useSsl =
+  /sslmode=(require|verify)/i.test(connectionString) ||
+  /supabase\.(co|com)/i.test(connectionString) ||
+  connectionString.includes("pooler.supabase.com");
+
+export const pool = new Pool({
+  connectionString,
+  max: Number(process.env.DB_POOL_MAX) || 5,
+  ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+});
+
+pool.on("error", (err) => {
+  console.error("[db] erreur de pool PostgreSQL :", err.message);
+});
+
+export type QueryResult<T> = { rows: T[]; rowCount: number };
+
+export async function query<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
+  const res = await pool.query(sql, params);
+  return res.rows as T[];
 }
 
-async function hashPassword(password: string, salt: string): Promise<string> {
-  const enc = new TextEncoder();
-  const keyMaterial = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt: enc.encode(salt), iterations: 100000, hash: "SHA-256" },
-    keyMaterial,
-    256
-  );
-  return Buffer.from(bits).toString("hex");
+export async function queryOne<T = any>(sql: string, params: unknown[] = []): Promise<T | null> {
+  const rows = await query<T>(sql, params);
+  return rows[0] ?? null;
 }
 
-export { hashPassword };
+export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const out = await fn(client);
+    await client.query("COMMIT");
+    return out;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+const MIGRATIONS_DIR = path.join(import.meta.dir, "migrations");
+
+/** Applique les migrations SQL versionnées non encore jouées (dans l'ordre du nom de fichier). */
+export async function migrate(): Promise<string[]> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      name TEXT PRIMARY KEY,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `);
+  const applied = new Set(
+    (await query<{ name: string }>("SELECT name FROM schema_migrations")).map((r) => r.name),
+  );
+  const files = readdirSync(MIGRATIONS_DIR)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+  const done: string[] = [];
+  for (const file of files) {
+    if (applied.has(file)) continue;
+    const sql = readFileSync(path.join(MIGRATIONS_DIR, file), "utf8");
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      // Verrou consultatif : évite deux migrations simultanées.
+      await client.query("SELECT pg_advisory_xact_lock(424242)");
+      const already = await client.query("SELECT 1 FROM schema_migrations WHERE name = $1", [file]);
+      if (already.rowCount === 0) {
+        await client.query(sql);
+        await client.query("INSERT INTO schema_migrations (name) VALUES ($1)", [file]);
+        done.push(file);
+      }
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw new Error(`Migration ${file} échouée : ${(err as Error).message}`);
+    } finally {
+      client.release();
+    }
+  }
+  return done;
+}
+
+// Exécution directe : `bun run server/db.ts`
+if (import.meta.main) {
+  try {
+    const applied = await migrate();
+    console.log(applied.length ? `Migrations appliquées : ${applied.join(", ")}` : "Base déjà à jour.");
+  } catch (err) {
+    console.error((err as Error).message);
+    process.exit(1);
+  } finally {
+    await pool.end();
+  }
+}

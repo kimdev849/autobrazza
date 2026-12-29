@@ -29,3 +29,12 @@ server/*.db
 server/*.db-*
 server/uploads
 *.db-journal
+# Sauvegarde locale de l ancienne base SQLite (non versionnée)
+server/backup-sqlite-*/
+
+# Base PostgreSQL locale de développement (jamais versionnée)
+server/.pgdata*/
+
+# Sauvegardes de base de données (ne jamais versionner)
+backups/
+*.dump

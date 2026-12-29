@@ -1,5 +1,6 @@
 export type AssistantVehicle = {
   id: number;
+  reference?: string;
   slug: string;
   brand: string;
   model: string;

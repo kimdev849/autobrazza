@@ -1,28 +1,23 @@
-import { db } from "./db";
+import {
+  searchAvailableVehicles,
+  getBusinessInformation,
+  getAssistantFAQ,
+  listUnavailableVehicles,
+  createAssistantLead,
+  type CatalogVehicle,
+} from "./catalog";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                               */
 /* ------------------------------------------------------------------ */
 
-type VehicleRow = {
-  id: number;
-  slug: string;
-  brand: string;
-  model: string;
-  year: number;
-  price: number;
-  category: string;
-  mileage: number | null;
-  engine: string | null;
-  transmission: string | null;
-  condition: string | null;
-  location: string;
-  description: string;
-  status: string;
-};
+type VehicleRow = CatalogVehicle;
+
+type UnavailableVehicle = { id: number; brand: string; model: string; year: number; status: string };
 
 export type AssistantVehicle = {
   id: number;
+  reference: string;
   slug: string;
   brand: string;
   model: string;
@@ -52,7 +47,7 @@ type Intent = {
   transmission?: string;
   location?: string;
   mentions: VehicleRow[];
-  unavailableMentions: VehicleRow[];
+  unavailableMentions: UnavailableVehicle[];
   wantsList: boolean;
 };
 
@@ -73,11 +68,8 @@ function norm(s: string): string {
   return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
-function getSettings(): Settings {
-  const rows = db.query("SELECT key, value FROM settings").all() as { key: string; value: string }[];
-  const out: Settings = {};
-  for (const r of rows) out[r.key] = r.value;
-  return out;
+async function getSettings(): Promise<Settings> {
+  return getBusinessInformation();
 }
 
 function fmtPrice(n: number): string {
@@ -122,31 +114,23 @@ function matchFaq(message: string, faqs: FaqRow[]): FaqRow | null {
   return bestScore >= 2 ? best : null;
 }
 
-function publishedFaqs(): FaqRow[] {
-  return db.query("SELECT id, question, answer FROM faqs WHERE published = 1 ORDER BY sort_order ASC, id ASC").all() as FaqRow[];
+async function publishedFaqs(): Promise<FaqRow[]> {
+  return getAssistantFAQ();
 }
 
-function vehicleEnquiry(name: string, id: number): string {
-  return `Bonjour Auto Brazza, je suis intéressé(e) par le véhicule ${name} (réf. ${id}). Pouvez-vous me donner plus d'informations ?`;
+function vehicleEnquiry(name: string, reference: string | number): string {
+  return `Bonjour Auto Brazza, je suis intéressé(e) par le véhicule ${name} (réf. ${reference}). Pouvez-vous me donner plus d'informations ?`;
 }
 
 /** Only published vehicles are visible to the assistant. Sold or reserved cars never appear. */
-function publishedVehicles(): VehicleRow[] {
-  return db
-    .query("SELECT * FROM vehicles WHERE status = 'published' ORDER BY sort_order ASC, added_at DESC")
-    .all() as VehicleRow[];
-}
-
-function primaryPhoto(vehicleId: number): string | null {
-  const row = db
-    .query("SELECT url FROM vehicle_images WHERE vehicle_id = ? ORDER BY is_primary DESC, sort_order ASC, id ASC LIMIT 1")
-    .get(vehicleId) as { url: string } | null;
-  return row?.url ?? null;
+async function publishedVehicles(): Promise<VehicleRow[]> {
+  return searchAvailableVehicles();
 }
 
 function toCard(v: VehicleRow, settings: Settings): AssistantVehicle {
   return {
     id: v.id,
+    reference: v.reference,
     slug: v.slug,
     brand: v.brand,
     model: v.model,
@@ -159,8 +143,8 @@ function toCard(v: VehicleRow, settings: Settings): AssistantVehicle {
     condition: v.condition,
     location: v.location,
     status: v.status,
-    photo: primaryPhoto(v.id),
-    whatsappUrl: waLink(settings, vehicleEnquiry(`${v.brand} ${v.model}`, v.id)),
+    photo: v.photo_urls[0] ?? null,
+    whatsappUrl: waLink(settings, vehicleEnquiry(`${v.brand} ${v.model}`, v.reference)),
   };
 }
 
@@ -187,7 +171,7 @@ function parseBudget(text: string): number | undefined {
   return undefined;
 }
 
-function detectIntent(message: string, vehicles: VehicleRow[], allVehicles: VehicleRow[]): Intent {
+function detectIntent(message: string, vehicles: VehicleRow[], allVehicles: UnavailableVehicle[]): Intent {
   const t = norm(message);
   const intent: Intent = {
     greeting: /\b(bonjour|bonsoir|salut|hello|salutations|coucou)\b/.test(t),
@@ -227,7 +211,6 @@ function detectIntent(message: string, vehicles: VehicleRow[], allVehicles: Vehi
 
   // Vehicles that exist in the database but are sold or reserved: never offered, always flagged.
   for (const v of allVehicles) {
-    if (v.status === "published") continue;
     const brand = norm(v.brand);
     const model = norm(v.model);
     const brandHit = brand.length >= 3 && new RegExp(`\\b${escapeRegex(brand)}\\b`).test(t);
@@ -273,11 +256,13 @@ function criteriaText(intent: Intent): string {
 
 function vehicleLine(v: VehicleRow): string {
   const bits = [
-    `${v.brand} ${v.model} (${v.year})`,
+    `${v.brand} ${v.model}${v.version ? ` ${v.version}` : ""} (${v.year})`,
     fmtPrice(v.price),
+    v.negotiable ? "prix négociable" : null,
     v.category,
     fmtKm(v.mileage),
-    v.transmission ? `boîte ${v.transmission}` : null,
+    v.transmission ? `boîte ${v.transmission}` : "transmission non renseignée",
+    v.fuel,
     v.engine,
     v.location,
   ].filter(Boolean);
@@ -292,7 +277,7 @@ function rulesReply(
   message: string,
   intent: Intent,
   vehicles: VehicleRow[],
-  allVehicles: VehicleRow[],
+  allVehicles: UnavailableVehicle[],
   faqs: FaqRow[],
   settings: Settings,
 ): { reply: string; results: VehicleRow[]; handoff: Handoff | null } {
@@ -303,16 +288,31 @@ function rulesReply(
 
   // 1. Contact / negotiation / appointment -> handoff, with vehicle if one is clearly identified.
   if (intent.wantsContact) {
-    const target = intent.mentions[0] || (vehicles.length === 1 ? vehicles[0] : null);
-    if (target) {
-      const url = waLink(settings, vehicleEnquiry(`${target.brand} ${target.model}`, target.id));
+    // The visitor wants to buy/negotiate a vehicle that is sold or reserved: never offer another car as if it were that one.
+    if (!intent.mentions[0] && intent.unavailableMentions.length > 0) {
+      const gone = intent.unavailableMentions[0];
+      const state = gone.status === "reserved" ? "actuellement réservé" : "déjà vendu";
+      const alt = vehicles.slice(0, 2);
       return {
         reply:
-          `Avec plaisir. Pour poursuivre sur le ${target.brand} ${target.model} (réf. ${target.id}), ` +
+          `Le ${gone.brand} ${gone.model} (${gone.year}) n'est plus proposé : il est ${state} dans notre catalogue, je ne peux donc pas vous le présenter comme disponible. ` +
+          (alt.length
+            ? `Des conseillers Auto Brazza peuvent vous orienter vers un autre véhicule disponible sur WhatsApp ou au ${phone}.`
+            : `Un conseiller Auto Brazza peut vous proposer les prochains véhicules disponibles sur WhatsApp ou au ${phone}.`),
+        results: alt,
+        handoff: contactHandoff,
+      };
+    }
+    const target = intent.mentions[0] || (vehicles.length === 1 ? vehicles[0] : null);
+    if (target) {
+      const url = waLink(settings, vehicleEnquiry(`${target.brand} ${target.model}`, target.reference));
+      return {
+        reply:
+          `Avec plaisir. Pour poursuivre sur le ${target.brand} ${target.model} (réf. ${target.reference}), ` +
           `le plus simple est d'écrire à un conseiller Auto Brazza sur WhatsApp : le message est déjà prérempli avec la référence du véhicule. ` +
           `Vous pouvez aussi nous appeler au ${phone}.`,
         results: vehicles.filter((v) => v.id === target.id),
-        handoff: { label: `Contacter Auto Brazza sur WhatsApp — réf. ${target.id}`, url },
+        handoff: { label: `Contacter Auto Brazza sur WhatsApp — réf. ${target.reference}`, url },
       };
     }
     return {
@@ -365,8 +365,7 @@ function rulesReply(
     };
   }
 
-  // 3. Information about Auto Brazza. (allVehicles kept for signature consistency)
-  void allVehicles;
+  // 3. Information about Auto Brazza.
   const tNorm = norm(message);
   const strongInfo = /(horaire|adresse|localis|ouvert|ou se trouve|ou etes|ou trouver|qui etes|votre numero|votre telephone|coordonnees)/.test(tNorm);
   if (intent.wantsInfo && !intent.budgetMax && !intent.categories.length && !intent.mentions.length && (!intent.wantsList || strongInfo)) {
@@ -431,7 +430,7 @@ function rulesReply(
       return {
         reply: `${intro}\n${shown.map(vehicleLine).join("\n")}${extra}${askBudget}`,
         results: shown,
-        handoff: { label: "Contacter Auto Brazza sur WhatsApp", url: waLink(settings, vehicleEnquiry(`${shown[0].brand} ${shown[0].model}`, shown[0].id)) },
+        handoff: { label: "Contacter Auto Brazza sur WhatsApp", url: waLink(settings, vehicleEnquiry(`${shown[0].brand} ${shown[0].model}`, shown[0].reference)) },
       };
     }
 
@@ -610,25 +609,33 @@ export async function handleAssistantChat(
     };
   }
 
-  const settings = getSettings();
-  const vehicles = publishedVehicles();
-  const allVehicles = db.query("SELECT * FROM vehicles ORDER BY sort_order ASC, added_at DESC").all() as VehicleRow[];
-  const faqs = publishedFaqs();
-  const intent = detectIntent(message, vehicles, allVehicles);
-  const rules = rulesReply(message, intent, vehicles, allVehicles, faqs, settings);
+  const [settings, vehicles, unavailable, faqs] = await Promise.all([
+    getSettings(),
+    publishedVehicles(),
+    listUnavailableVehicles(),
+    publishedFaqs(),
+  ]);
+  const intent = detectIntent(message, vehicles, unavailable);
+  const rules = rulesReply(message, intent, vehicles, unavailable, faqs, settings);
 
-  // Save contact / purchase requests from the assistant for the admin (no personal data stored).
+  // Save contact / purchase requests from the assistant for the admin (no personal data stored automatically).
   if (intent.wantsContact) {
     const mentioned = intent.mentions[0] || (intent.unavailableMentions.length === 0 && rules.results.length === 1 ? rules.results[0] : null);
     try {
-      db.prepare("INSERT INTO assistant_leads (message, label, vehicle_id, vehicle_name) VALUES (?, ?, ?, ?)").run(
-        message.slice(0, 500),
-        rules.handoff?.label || "Demande de contact",
-        mentioned?.id ?? null,
-        mentioned ? `${mentioned.brand} ${mentioned.model}` : null,
-      );
+      await createAssistantLead({
+        message,
+        label: rules.handoff?.label || "Demande de contact",
+        vehicleId: mentioned?.id ?? null,
+        vehicleName: mentioned ? `${mentioned.brand} ${mentioned.model}` : null,
+        vehicleInterested: mentioned
+          ? `${mentioned.brand} ${mentioned.model}`
+          : intent.categories.length
+            ? intent.categories[0]
+            : null,
+        budgetXaf: intent.budgetMax ?? null,
+      });
     } catch (err) {
-      console.error("[assistant] lead insert failed", err);
+      console.error("[assistant] lead insert failed", err instanceof Error ? err.message : err);
     }
   }
 
@@ -649,7 +656,24 @@ export async function handleAssistantChat(
       ? shown
           .map(
             (v) =>
-              `- réf ${v.id} | ${v.brand} ${v.model} | année ${v.year} | prix ${v.price} FCFA | catégorie ${v.category} | ${fmtKm(v.mileage)} | boîte ${v.transmission || "non communiquée"} | motorisation ${v.engine || "non communiquée"} | état ${v.condition || "non communiqué"} | ${v.location} | fiche /vehicules/${v.slug}`,
+              [
+                `- réf ${v.reference}`,
+                `${v.brand} ${v.model}${v.version ? ` ${v.version}` : ""}`,
+                `année ${v.year}`,
+                `prix ${v.price_xaf} FCFA${v.negotiable ? " (négociable)" : " (non négociable)"}`,
+                `catégorie ${v.category}`,
+                `kilométrage ${fmtKm(v.mileage)}`,
+                `boîte ${v.transmission || "non renseignée"}`,
+                `carburant ${v.fuel || "non renseigné"}`,
+                `motorisation ${v.engine || "non renseignée"}`,
+                `état général ${v.condition || "non renseigné"}`,
+                v.color ? `couleur ${v.color}` : null,
+                `localisation ${v.location}`,
+                v.features.length ? `équipements ${v.features.map((f) => f.label).join(", ")}` : null,
+                `fiche /vehicules/${v.slug}`,
+              ]
+                .filter(Boolean)
+                .join(" | "),
           )
           .join("\n")
       : "AUCUN véhicule ne correspond à cette demande dans les données fournies.";
@@ -658,7 +682,8 @@ export async function handleAssistantChat(
       "Tu es le conseiller commercial IA d'Auto Brazza, marque congolaise de vente de véhicules d'occasion à Brazzaville et Pointe-Noire.",
       "Tu parles uniquement en français, avec un ton chaleureux, clair et professionnel. Réponses courtes : 2 à 5 phrases.",
       "RÈGLES ABSOLUES :",
-      "1. Utilise UNIQUEMENT les données du catalogue fournies ci-dessous. N'invente jamais un véhicule, un prix, une année, un kilométrage, une caractéristique ou une disponibilité.",
+      "1. Utilise UNIQUEMENT les données du catalogue fournies ci-dessous. N'invente jamais un véhicule, un prix, une année, un kilométrage, une caractéristique ou une disponibilité. Si une information est indiquée « non renseignée » ou est absente, dis simplement qu'elle n'est pas renseignée.",
+      "1bis. Les données fournies sont publiques et en lecture seule. Tu n'as accès à aucune note interne, aucun prospect et aucune donnée personnelle.",
       "2. Les prix sont en FCFA. Reprends-les exactement.",
       "3. Un véhicule vendu ou réservé n'est jamais fourni : ne le propose jamais.",
       "4. Ne promets jamais de réduction, de remise ou de négociation. Tu peux dire qu'une discussion avec un conseiller est possible.",

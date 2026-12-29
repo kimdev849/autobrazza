@@ -66,14 +66,33 @@ export default function VehicleDetail() {
         ? "bg-amber-50 text-amber-800 border-amber-200"
         : "bg-gray-100 text-gray-700 border-gray-200";
 
-  const facts: [string, string][] = [
-    ["Année", String(vehicle.year)],
-    ["Kilométrage", formatKm(vehicle.mileage ?? undefined)],
-    ["Motorisation", vehicle.engine || "Non communiqué"],
-    ["Transmission", vehicle.transmission || "Non communiqué"],
-    ["État", vehicle.condition || "Non communiqué"],
-    ["Localisation", vehicle.location || "—"],
-  ];
+  const reference = vehicle.reference || String(vehicle.id);
+  const facts: [string, string][] = [];
+  const push = (label: string, value: string | number | null | undefined) => {
+    if (value != null && String(value).trim() !== "") facts.push([label, String(value)]);
+  };
+  push("Année", vehicle.year);
+  push("Référence", reference);
+  push("Version", vehicle.version);
+  push("Kilométrage", vehicle.mileage != null ? formatKm(vehicle.mileage) : "Non renseigné");
+  push("Transmission", vehicle.transmission || "Non renseignée");
+  push("Carburant", vehicle.fuel);
+  push("Motorisation", vehicle.engine);
+  push("Cylindrée", vehicle.displacement_cc ? `${vehicle.displacement_cc} cm³` : null);
+  push("Puissance", vehicle.power_hp ? `${vehicle.power_hp} ch` : null);
+  push("Nombre de portes", vehicle.doors);
+  push("Nombre de places", vehicle.seats);
+  push("Traction", vehicle.drivetrain);
+  push("Couleur", vehicle.color);
+  push("Origine", vehicle.origin);
+  push("État général", vehicle.condition);
+  push("État du moteur", vehicle.engine_condition);
+  push("État de la carrosserie", vehicle.body_condition);
+  push("Historique d'entretien", vehicle.maintenance_history);
+  push("Documents disponibles", vehicle.documents);
+  push("Disponible à partir du", vehicle.available_from);
+  push("Localisation", vehicle.location);
+  const features = vehicle.features || [];
 
   return (
     <div className="bg-[#F4F1EA]">
@@ -108,8 +127,13 @@ export default function VehicleDetail() {
           <div className="mt-4 flex flex-wrap items-baseline gap-x-5 gap-y-2">
             <span className="font-heading font-extrabold text-2xl md:text-3xl text-white">{formatFCFA(vehicle.price)}</span>
             <span className="text-white/75 text-sm md:text-base">
-              Réf. {vehicle.id} · {vehicle.location}
+              Réf. {reference} · {vehicle.location}
             </span>
+            {vehicle.negotiable && (
+              <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8FBEF0] border border-white/20 bg-white/10 rounded-full px-3 py-1">
+                Prix négociable
+              </span>
+            )}
           </div>
         </div>
       </section>
@@ -156,6 +180,22 @@ export default function VehicleDetail() {
               <p className="text-[#63625B] leading-relaxed whitespace-pre-line text-[15px] md:text-base">
                 {vehicle.description || "Aucune description n'a encore été ajoutée pour ce véhicule. Contactez-nous pour obtenir toutes les informations."}
               </p>
+              {features.length > 0 && (
+                <div className="mt-6 pt-6 border-t border-[#E4DED2]">
+                  <h3 className="font-heading font-bold text-lg text-[#252A30] mb-3">Équipements et options</h3>
+                  <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-2">
+                    {features.map((f, i) => (
+                      <li key={`${f.label}-${i}`} className="flex items-start gap-2 text-[#63625B] text-sm md:text-[15px]">
+                        <span className="mt-2 w-1.5 h-1.5 rounded-full bg-[#3478C7] shrink-0" aria-hidden="true" />
+                        <span>
+                          {f.label}
+                          {f.kind === "option" && <span className="text-xs text-[#63625B]/70"> · option</span>}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           </div>
 
@@ -176,10 +216,11 @@ export default function VehicleDetail() {
                 <div className="mt-5 rounded-xl bg-white/10 border border-white/15 px-4 py-3">
                   <div className="text-[11px] uppercase tracking-[0.16em] text-[#8FBEF0]">Prix affiché</div>
                   <div className="font-heading font-extrabold text-2xl text-white mt-0.5">{formatFCFA(vehicle.price)}</div>
+                  {vehicle.negotiable && <div className="text-xs text-[#8FBEF0] mt-1">Prix négociable</div>}
                 </div>
                 <div className="mt-5 flex flex-col gap-3">
                   <a
-                    href={whatsappLink(vehicleEnquiryMessage(name, String(vehicle.id)))}
+                    href={whatsappLink(vehicleEnquiryMessage(name, reference))}
                     target="_blank"
                     rel="noreferrer"
                     className="btn btn-wa w-full"
@@ -206,7 +247,7 @@ export default function VehicleDetail() {
                   <button
                     type="button"
                     onClick={() =>
-                      openAssistant(`Bonjour, je m'intéresse au ${name} (réf. ${vehicle.id}). Pouvez-vous me donner des conseils sur ce véhicule ?`)
+                      openAssistant(`Bonjour, je m'intéresse au ${name} (réf. ${reference}). Pouvez-vous me donner des conseils sur ce véhicule ?`)
                     }
                     className="btn btn-outline-light w-full"
                   >
@@ -218,7 +259,7 @@ export default function VehicleDetail() {
                   </button>
                 </div>
                 <p className="mt-4 text-xs text-white/60">
-                  Référence à mentionner : #{vehicle.id}
+                  Référence à mentionner : {reference}
                 </p>
               </div>
             </div>
