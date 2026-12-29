@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { apiGet, apiPost, apiPut, apiDelete } from "../lib/api";
+import { apiGet, apiPost, apiPut, apiDelete, BASE } from "../lib/api";
 
 const CATEGORIES = ["SUV", "berline", "4x4", "utilitaire"];
 const STATUSES: { value: string; label: string }[] = [
@@ -115,7 +115,7 @@ export default function VehicleForm() {
       if (uploadMeta.caption) fd.append("caption", uploadMeta.caption);
       if (uploadMeta.alt_text) fd.append("alt_text", uploadMeta.alt_text);
       const token = localStorage.getItem("ab_token");
-      const res = await fetch(`/api/vehicles/${id}/images`, {
+      const res = await fetch(`${BASE}/api/vehicles/${id}/images`, {
         method: "POST",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: fd,
@@ -159,7 +159,7 @@ export default function VehicleForm() {
     const fd = new FormData();
     fd.append("file", file);
     const token = localStorage.getItem("ab_token");
-    const res = await fetch(`/api/vehicles/${id}/images/${imageId}/replace`, {
+    const res = await fetch(`${BASE}/api/vehicles/${id}/images/${imageId}/replace`, {
       method: "POST",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       body: fd,

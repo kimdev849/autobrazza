@@ -38,11 +38,13 @@ export function openAssistant(prompt?: string) {
   window.dispatchEvent(new CustomEvent(OPEN_ASSISTANT_EVENT, { detail: { prompt } }));
 }
 
+import { BASE } from "./api";
+
 export async function askAssistant(
   message: string,
   history: { role: "user" | "assistant"; content: string }[],
 ): Promise<AssistantReply> {
-  const res = await fetch("/api/assistant/chat", {
+  const res = await fetch(`${BASE}/api/assistant/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message, history }),
@@ -56,7 +58,7 @@ export async function askAssistant(
 
 export async function assistantStatus(): Promise<{ aiConfigured: boolean }> {
   try {
-    const res = await fetch("/api/assistant/status");
+    const res = await fetch(`${BASE}/api/assistant/status`);
     if (!res.ok) return { aiConfigured: false };
     return (await res.json()) as { aiConfigured: boolean };
   } catch {
