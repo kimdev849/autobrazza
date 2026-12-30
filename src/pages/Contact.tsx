@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { trackEvent } from "../lib/analytics";
 import PageHero from "../components/PageHero";
 import { useSettings } from "../lib/hooks";
 
@@ -13,6 +14,7 @@ export default function Contact() {
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    trackEvent("form_submit", { source: "contact_form" });
     const form = e.currentTarget;
     const fd = new FormData(form);
     const name = String(fd.get("name") ?? "");
@@ -37,6 +39,7 @@ export default function Contact() {
           <div className="space-y-4">
             <a
               href={`tel:${phone.replace(/\s/g, "")}`}
+              onClick={() => trackEvent("phone_click", { source: "contact_page" })}
               className="group flex items-center gap-4 bg-[#FAF8F3] rounded-2xl border border-[#DDD6C8] p-5 md:p-6 hover:shadow-[0_20px_40px_-24px_rgba(11,26,47,0.4)] hover:-translate-y-0.5 transition-all"
             >
               <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#142D4E] text-white">
@@ -54,6 +57,7 @@ export default function Contact() {
               href={wa("Bonjour Auto Brazza")}
               target="_blank"
               rel="noreferrer"
+              onClick={() => trackEvent("whatsapp_click", { source: "contact_page" })}
               className="group flex items-center gap-4 bg-[#FAF8F3] rounded-2xl border border-[#DDD6C8] p-5 md:p-6 hover:shadow-[0_20px_40px_-24px_rgba(11,26,47,0.4)] hover:-translate-y-0.5 transition-all"
             >
               <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#15803D] text-white">

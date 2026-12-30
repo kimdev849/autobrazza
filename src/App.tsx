@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Routes, Route, useLocation, useNavigate, Navigate } from "react-router-dom";
 import Header from "./components/Header";
 import PageTransition from "./components/PageTransition";
+import AnalyticsTracker from "./components/AnalyticsTracker";
+import CloudflareAnalytics from "./components/CloudflareAnalytics";
 import Footer from "./components/Footer";
 import AssistantWidget from "./components/AssistantWidget";
 import ContactDock from "./components/ContactDock";
@@ -22,6 +24,7 @@ const SettingsAdmin = lazy(() => import("./admin/Settings"));
 const UsersAdmin = lazy(() => import("./admin/Users"));
 const FaqsAdmin = lazy(() => import("./admin/Faqs"));
 const LeadsAdmin = lazy(() => import("./admin/Leads"));
+const StatsAdmin = lazy(() => import("./admin/Stats"));
 
 function AnimatedRoutes() {
   const location = useLocation();
@@ -74,6 +77,8 @@ export default function App() {
   return (
     <BrowserRouter>
       <ScrollToTop />
+      <AnalyticsTracker />
+      <CloudflareAnalytics />
       <Routes>
         <Route
           path="/*"
@@ -109,6 +114,7 @@ export default function App() {
           <Route path="utilisateurs" element={<Suspense fallback={<div className="p-8">Chargement…</div>}><UsersAdmin /></Suspense>} />
           <Route path="demandes" element={<Suspense fallback={<div className="p-8">Chargement…</div>}><LeadsAdmin /></Suspense>} />
           <Route path="faq" element={<Suspense fallback={<div className="p-8">Chargement…</div>}><FaqsAdmin /></Suspense>} />
+          <Route path="statistiques" element={<Suspense fallback={<div className="p-8">Chargement…</div>}><StatsAdmin /></Suspense>} />
         </Route>
       </Routes>
       <AdminLoginHost />

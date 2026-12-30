@@ -7,6 +7,7 @@ const nav = [
   { to: "/admin", label: "Tableau de bord", icon: "dashboard" },
   { to: "/admin/vehicules", label: "Véhicules", icon: "car" },
   { to: "/admin/demandes", label: "Demandes clients", icon: "inbox" },
+  { to: "/admin/statistiques", label: "Statistiques", icon: "chart" },
   { to: "/admin/faq", label: "FAQ assistant", icon: "help" },
   { to: "/admin/parametres", label: "Paramètres du site", icon: "settings" },
   { to: "/admin/utilisateurs", label: "Utilisateurs", icon: "users" },

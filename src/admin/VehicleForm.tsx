@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { apiGet, apiPost, apiPut, apiDelete, BASE, getToken } from "../lib/api";
 import { Icon, PageHeader, Card, StatusBadge, Spinner } from "./ui";
 import {
@@ -69,27 +69,106 @@ function validateImageFile(f: File): string | null {
   return null;
 }
 
-async function uploadOne(vehicleId: number, file: File, meta: { category: string; caption: string; alt_text: string }) {
+async function compressImage(file: File, maxDim = 1920, quality = 0.85): Promise<File> {
+  if (!file.type.startsWith("image/")) return file;
+  // Petites images : pas de traitement.
+  if (file.size <= 800 * 1024) return file;
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const ratio = Math.min(maxDim / width, maxDim / height);
+        width = Math.round(width * ratio);
+        height = Math.round(height * ratio);
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) { resolve(file); return; }
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob || blob.size >= file.size) { resolve(file); return; }
+          const out = new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg", lastModified: Date.now() });
+          resolve(out);
+        },
+        "image/jpeg",
+        quality,
+      );
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+    img.src = url;
+  });
+}
+
+async function uploadOne(
+  vehicleId: number,
+  file: File,
+  meta: { category: string; caption: string; alt_text: string },
+  onProgress?: (pct: number) => void,
+): Promise<{ id: number }> {
   const fd = new FormData();
   fd.append("file", file);
   fd.append("category", meta.category || "exterior");
   if (meta.caption) fd.append("caption", meta.caption);
   if (meta.alt_text) fd.append("alt_text", meta.alt_text);
   const token = getToken();
-  const res = await fetch(`${BASE}/api/vehicles/${vehicleId}/images`, {
-    method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: fd,
+  const url = `${BASE}/api/vehicles/${vehicleId}/images`;
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url, true);
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.timeout = 120000;
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      let data: any = {};
+      try { data = JSON.parse(xhr.responseText || "{}"); } catch { data = {}; }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const img = data?.images?.[0];
+        if (img?.id) resolve(img);
+        else reject(new Error("Réponse serveur invalide (aucune image confirmée)."));
+      } else {
+        const msg = data?.error || xhr.statusText || `Erreur HTTP ${xhr.status}`;
+        reject(new Error(`${msg} (HTTP ${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error("Échec réseau (Failed to fetch). Vérifiez la connexion et réessayez."));
+    xhr.ontimeout = () => reject(new Error("Délai d'attente dépassé pendant l'envoi. Réessayez avec une image plus légère."));
+    xhr.onabort = () => reject(new Error("Envoi interrompu."));
+    xhr.send(fd);
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Erreur envoi photo");
-  return data.images?.[0] as { id: number };
+}
+
+async function uploadWithRetry(
+  vehicleId: number,
+  file: File,
+  meta: { category: string; caption: string; alt_text: string },
+  retries = 1,
+): Promise<{ id: number }> {
+  let lastErr: any;
+  for (let i = 0; i <= retries; i++) {
+    try { return await uploadOne(vehicleId, file, meta); }
+    catch (e) { lastErr = e; if (i < retries) await new Promise((r) => setTimeout(r, 800)); }
+  }
+  throw lastErr;
 }
 
 export default function VehicleForm() {
   const { id } = useParams();
   const isEdit = !!id;
   const navigate = useNavigate();
+  const location = useLocation();
+  useEffect(() => {
+    const st = (location.state as any)?.uploadError;
+    if (st) setError(st);
+  }, [location.state]);
   const [form, setForm] = useState<any>({ ...EMPTY_FORM });
   const [slug, setSlug] = useState("");
   const [features, setFeatures] = useState<{ kind: string; label: string }[]>([]);
@@ -195,6 +274,7 @@ export default function VehicleForm() {
       } else {
         const created = await apiPost<any>("/api/vehicles", payload);
         const createdId = Number(created.id);
+        let uploadError = "";
         if (photos.length > 0) {
           setUploading(true);
           try {
@@ -203,7 +283,8 @@ export default function VehicleForm() {
               const p = photos[i];
               if (!p.file) continue;
               setUploadMsg(`Envoi de la photo ${i + 1} sur ${photos.length}…`);
-              const res = await uploadOne(createdId, p.file, p);
+              const compressed = await compressImage(p.file);
+              const res = await uploadWithRetry(createdId, compressed, p);
               if (res?.id) uploaded.push({ id: res.id, is_primary: p.is_primary });
             }
             if (uploaded.length > 0) {
@@ -212,13 +293,14 @@ export default function VehicleForm() {
               });
             }
           } catch (err: any) {
-            alert(`Le véhicule est créé, mais l'envoi des photos a échoué : ${err.message}. Réessayez depuis la fiche du véhicule.`);
+            uploadError = `Véhicule créé, mais l'envoi des photos a échoué : ${err.message}. Les photos déjà envoyées sont conservées ; réessayez depuis la fiche du véhicule.`;
+            setError(uploadError);
           } finally {
             setUploading(false);
             setUploadMsg("");
           }
         }
-        navigate(`/admin/vehicules/${createdId}`, { replace: true });
+        navigate(`/admin/vehicules/${createdId}`, { replace: true, state: uploadError ? { uploadError } : undefined });
       }
     } catch (err: any) {
       setError(err.message || "Erreur d'enregistrement");
@@ -260,7 +342,8 @@ export default function VehicleForm() {
       try {
         for (let i = 0; i < valid.length; i++) {
           setUploadMsg(`Envoi de la photo ${i + 1} sur ${valid.length}…`);
-          await uploadOne(Number(id), valid[i], uploadMeta);
+          const compressed = await compressImage(valid[i]);
+          await uploadWithRetry(Number(id), compressed, uploadMeta);
         }
         await reloadPhotos();
         setMsg("Photos ajoutées.");
@@ -274,6 +357,7 @@ export default function VehicleForm() {
     }
 
     const now = Date.now();
+    // Compression différée à l'envoi ; on garde le fichier original pour la prévisualisation.
     setPhotos((prev) => [
       ...prev,
       ...valid.map((f, i) => ({
@@ -395,8 +479,9 @@ export default function VehicleForm() {
     setUploading(true);
     setUploadMsg("Remplacement de la photo…");
     try {
+      const compressed = await compressImage(file);
       const fd = new FormData();
-      fd.append("file", file);
+      fd.append("file", compressed);
       const token = getToken();
       const res = await fetch(`${BASE}/api/vehicles/${id}/images/${p.id}/replace`, {
         method: "POST",
@@ -404,7 +489,7 @@ export default function VehicleForm() {
         body: fd,
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Erreur remplacement photo");
+      if (!res.ok) throw new Error(data.error || `Erreur remplacement photo (HTTP ${res.status})`);
       await reloadPhotos();
       setMsg("Photo remplacée.");
     } catch (e: any) {

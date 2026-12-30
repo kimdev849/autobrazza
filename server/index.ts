@@ -468,6 +468,302 @@ app.delete("/api/vehicles/:id/images/:imageId", authMiddleware, async (c) => {
 });
 
 /* ------------------------------------------------------------------ */
+/* Analytics (trafic, véhicules, contacts commerciaux)                 */
+/* ------------------------------------------------------------------ */
+
+const ANALYTICS_EVENT_TYPES = new Set([
+  "page_view",
+  "vehicle_whatsapp_click",
+  "vehicle_call_click",
+  "vehicle_assistant_click",
+  "whatsapp_click",
+  "phone_click",
+  "form_submit",
+]);
+
+function analyticsDeviceType(ua: string | null | undefined): string {
+  const s = String(ua || "").toLowerCase();
+  if (!s) return "desktop";
+  if (/ipad|tablet|playbook|silk/i.test(s)) return "tablet";
+  if (/mobi|android.*mobile|iphone|ipod|windows phone/i.test(s)) return "mobile";
+  return "desktop";
+}
+
+function analyticsReferrerSource(ref: string | null | undefined): { domain: string | null; source: string } {
+  if (!ref) return { domain: null, source: "direct" };
+  try {
+    const host = new URL(ref).hostname.toLowerCase();
+    let source = "other";
+    if (host.includes("google.")) source = "google";
+    else if (host.includes("tiktok.com")) source = "tiktok";
+    else if (host.includes("facebook.com") || host.includes("fb.com")) source = "facebook";
+    else if (host.includes("instagram.com")) source = "instagram";
+    else if (host.includes("bing.com")) source = "bing";
+    else if (host.includes("yahoo.")) source = "yahoo";
+    return { domain: host, source };
+  } catch {
+    return { domain: null, source: "direct" };
+  }
+}
+
+app.post("/api/analytics/event", async (c) => {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Requête invalide." }, 400);
+  }
+  const b = (body || {}) as Record<string, unknown>;
+  const type = String(b.type || "").trim();
+  if (!ANALYTICS_EVENT_TYPES.has(type)) return c.json({ error: "Type d'événement inconnu." }, 400);
+
+  // Exclure les visites administrateur : jeton valide ou chemin /admin.
+  const user = await userFromRequest(c);
+  const path = String(b.path || c.req.header("referer") || "").trim().slice(0, 500);
+  if (user || path.startsWith("/admin")) return c.json({ ok: true, skipped: "admin" });
+
+  const visitorId = b.visitorId != null ? String(b.visitorId).trim().slice(0, 100) : null;
+  const sessionId = b.sessionId != null ? String(b.sessionId).trim().slice(0, 100) : null;
+  const vehicleId = b.vehicleId != null && Number.isFinite(Number(b.vehicleId)) ? Number(b.vehicleId) : null;
+  const source = b.source != null ? String(b.source).trim().slice(0, 50) : null;
+  const metadata = b.metadata && typeof b.metadata === "object" ? b.metadata : null;
+
+  const ref = c.req.header("referer") || null;
+  const { domain, source: refSource } = analyticsReferrerSource(ref);
+  const country = c.req.header("cf-ipcountry") || null;
+  const city = c.req.header("cf-ipcity") || null;
+  const device = analyticsDeviceType(c.req.header("user-agent"));
+
+  // Déduplication : même événement pour le même visiteur/session dans les 30 dernières secondes.
+  if (visitorId || sessionId) {
+    const existing = await queryOne<{ id: number }>(
+      `SELECT id FROM analytics_events
+       WHERE event_type = $1
+         AND COALESCE(path,'') = COALESCE($2,'')
+         AND COALESCE(visitor_id,'') = COALESCE($3,'')
+         AND COALESCE(session_id,'') = COALESCE($4,'')
+         AND COALESCE(vehicle_id,0) = COALESCE($5,0)
+         AND created_at > now() - interval '30 seconds'
+       LIMIT 1`,
+      [type, path || null, visitorId, sessionId, vehicleId],
+    );
+    if (existing) return c.json({ ok: true, skipped: "duplicate" });
+  }
+
+  await query(
+    `INSERT INTO analytics_events
+      (event_type, path, visitor_id, session_id, vehicle_id, source, referrer_domain, referrer_source, country, city, device_type, metadata)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [
+      type,
+      path || null,
+      visitorId,
+      sessionId,
+      vehicleId,
+      source,
+      domain,
+      refSource,
+      country,
+      city,
+      device,
+      metadata ? JSON.stringify(metadata) : null,
+    ],
+  );
+  return c.json({ ok: true });
+});
+
+app.get("/api/analytics/summary", authMiddleware, async (c) => {
+  const fromQ = c.req.query("from");
+  const toQ = c.req.query("to");
+  const granularity = ["day", "week", "month"].includes(c.req.query("granularity") || "")
+    ? (c.req.query("granularity") as string)
+    : "day";
+  const compare = c.req.query("compare") === "1";
+
+  const now = new Date();
+  const defaultFrom = new Date(now.getTime() - 30 * 24 * 3600 * 1000);
+  const from = fromQ ? new Date(fromQ) : defaultFrom;
+  const to = toQ ? new Date(toQ) : now;
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
+    return c.json({ error: "Période invalide." }, 400);
+  }
+  const fromIso = from.toISOString();
+  const toIso = to.toISOString();
+  const duration = to.getTime() - from.getTime();
+  const prevFrom = new Date(from.getTime() - duration);
+  const prevTo = new Date(from.getTime());
+
+  const trunc = granularity === "week" ? "week" : granularity === "month" ? "month" : "day";
+
+  async function trafficTotals(f: string, t: string) {
+    const row = await queryOne<any>(
+      `SELECT COUNT(*) FILTER (WHERE event_type = 'page_view')::int AS page_views,
+              COUNT(DISTINCT visitor_id) FILTER (WHERE event_type = 'page_view')::int AS visitors,
+              COUNT(DISTINCT session_id) FILTER (WHERE event_type = 'page_view')::int AS visits
+       FROM analytics_events
+       WHERE created_at >= $1 AND created_at <= $2`,
+      [f, t],
+    );
+    return {
+      pageViews: Number(row?.page_views || 0),
+      visitors: Number(row?.visitors || 0),
+      visits: Number(row?.visits || 0),
+    };
+  }
+
+  async function trafficSeries(f: string, t: string) {
+    const rows = await query<any>(
+      `SELECT date_trunc('${trunc}', created_at) AS bucket,
+              COUNT(*) FILTER (WHERE event_type = 'page_view')::int AS page_views,
+              COUNT(DISTINCT visitor_id) FILTER (WHERE event_type = 'page_view')::int AS visitors,
+              COUNT(DISTINCT session_id) FILTER (WHERE event_type = 'page_view')::int AS visits
+       FROM analytics_events
+       WHERE created_at >= $1 AND created_at <= $2
+       GROUP BY bucket ORDER BY bucket ASC`,
+      [f, t],
+    );
+    return rows.map((r: any) => ({
+      date: new Date(r.bucket).toISOString().slice(0, 10),
+      pageViews: Number(r.page_views || 0),
+      visitors: Number(r.visitors || 0),
+      visits: Number(r.visits || 0),
+    }));
+  }
+
+  async function referrers(f: string, t: string) {
+    const rows = await query<any>(
+      `SELECT referrer_source AS source, COUNT(*)::int AS count
+       FROM analytics_events
+       WHERE created_at >= $1 AND created_at <= $2 AND event_type = 'page_view'
+       GROUP BY referrer_source ORDER BY count DESC`,
+      [f, t],
+    );
+    return rows.map((r: any) => ({ source: r.source || "direct", count: Number(r.count || 0) }));
+  }
+
+  async function devices(f: string, t: string) {
+    const rows = await query<any>(
+      `SELECT device_type AS device, COUNT(*)::int AS count
+       FROM analytics_events
+       WHERE created_at >= $1 AND created_at <= $2 AND event_type = 'page_view'
+       GROUP BY device_type ORDER BY count DESC`,
+      [f, t],
+    );
+    return rows.map((r: any) => ({ device: r.device || "desktop", count: Number(r.count || 0) }));
+  }
+
+  async function countries(f: string, t: string) {
+    const rows = await query<any>(
+      `SELECT country, COUNT(*)::int AS count
+       FROM analytics_events
+       WHERE created_at >= $1 AND created_at <= $2 AND event_type = 'page_view' AND country IS NOT NULL
+       GROUP BY country ORDER BY count DESC LIMIT 20`,
+      [f, t],
+    );
+    return rows.map((r: any) => ({ country: r.country, count: Number(r.count || 0) }));
+  }
+
+  async function cities(f: string, t: string) {
+    const rows = await query<any>(
+      `SELECT city, country, COUNT(*)::int AS count
+       FROM analytics_events
+       WHERE created_at >= $1 AND created_at <= $2 AND event_type = 'page_view' AND city IS NOT NULL
+       GROUP BY city, country ORDER BY count DESC LIMIT 20`,
+      [f, t],
+    );
+    return rows.map((r: any) => ({ city: r.city, country: r.country, count: Number(r.count || 0) }));
+  }
+
+  async function commercial(f: string, t: string) {
+    const leads = await queryOne<any>(
+      "SELECT COUNT(*)::int AS total FROM assistant_leads WHERE created_at >= $1 AND created_at <= $2",
+      [f, t],
+    );
+    const wa = await queryOne<any>(
+      "SELECT COUNT(*)::int AS total FROM analytics_events WHERE created_at >= $1 AND created_at <= $2 AND event_type IN ('vehicle_whatsapp_click','whatsapp_click')",
+      [f, t],
+    );
+    const phone = await queryOne<any>(
+      "SELECT COUNT(*)::int AS total FROM analytics_events WHERE created_at >= $1 AND created_at <= $2 AND event_type IN ('vehicle_call_click','phone_click')",
+      [f, t],
+    );
+    const forms = await queryOne<any>(
+      "SELECT COUNT(*)::int AS total FROM analytics_events WHERE created_at >= $1 AND created_at <= $2 AND event_type = 'form_submit'",
+      [f, t],
+    );
+    return {
+      inquiries: Number(leads?.total || 0),
+      whatsappClicks: Number(wa?.total || 0),
+      phoneClicks: Number(phone?.total || 0),
+      forms: Number(forms?.total || 0),
+    };
+  }
+
+  const [totals, series, refs, devs, ctries, cties, comm] = await Promise.all([
+    trafficTotals(fromIso, toIso),
+    trafficSeries(fromIso, toIso),
+    referrers(fromIso, toIso),
+    devices(fromIso, toIso),
+    countries(fromIso, toIso),
+    cities(fromIso, toIso),
+    commercial(fromIso, toIso),
+  ]);
+
+  const topVehiclesRows = await query<any>(
+    `SELECT v.id, v.brand, v.model, v.views,
+            COALESCE(SUM(CASE WHEN e.event_type = 'vehicle_whatsapp_click' THEN 1 ELSE 0 END),0)::int AS whatsapp_clicks,
+            COALESCE(SUM(CASE WHEN e.event_type = 'vehicle_call_click' THEN 1 ELSE 0 END),0)::int AS call_clicks
+     FROM vehicles v
+     LEFT JOIN analytics_events e ON e.vehicle_id = v.id AND e.created_at >= $1 AND e.created_at <= $2
+     GROUP BY v.id
+     ORDER BY v.views DESC, v.id DESC
+     LIMIT 10`,
+    [fromIso, toIso],
+  );
+  const topVehicles = topVehiclesRows.map((r: any) => ({
+    id: r.id,
+    name: `${r.brand} ${r.model}`,
+    views: Number(r.views || 0),
+    whatsappClicks: Number(r.whatsapp_clicks || 0),
+    callClicks: Number(r.call_clicks || 0),
+  }));
+
+  const visitors = totals.visitors;
+  const conversionRate = visitors > 0 ? (comm.inquiries / visitors) * 100 : null;
+  const contactRate = visitors > 0 ? ((comm.whatsappClicks + comm.phoneClicks) / visitors) * 100 : null;
+
+  const result: Record<string, unknown> = {
+    period: { from: fromIso, to: toIso, granularity },
+    current: {
+      totals: { ...totals, conversionRate, contactRate },
+      series,
+      referrers: refs,
+      devices: devs,
+      countries: ctries,
+      cities: cties,
+      topVehicles,
+      commercial: comm,
+    },
+    cloudflareConfigured: !!(process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID),
+    note: "Le trafic général est aussi mesuré par Cloudflare Web Analytics (balise intégrée au frontend). Les données ci-dessus proviennent des événements réellement enregistrés par Auto Brazza.",
+  };
+
+  if (compare) {
+    const [ptotals, pcomm] = await Promise.all([
+      trafficTotals(prevFrom.toISOString(), prevTo.toISOString()),
+      commercial(prevFrom.toISOString(), prevTo.toISOString()),
+    ]);
+    result.previous = {
+      period: { from: prevFrom.toISOString(), to: prevTo.toISOString() },
+      totals: ptotals,
+      commercial: pcomm,
+    };
+  }
+
+  return c.json(result);
+});
+
+/* ------------------------------------------------------------------ */
 /* Statistiques et utilisateurs admin                                  */
 /* ------------------------------------------------------------------ */
 

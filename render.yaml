@@ -43,6 +43,8 @@ services:
     envVars:
       - key: VITE_API_URL
         value: https://autobrazza.onrender.com
+      - key: VITE_CF_WEB_ANALYTICS_TOKEN
+        sync: false
     routes:
       - type: rewrite
         source: /*
