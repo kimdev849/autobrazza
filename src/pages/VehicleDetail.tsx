@@ -120,8 +120,8 @@ export default function VehicleDetail() {
           ) : (
             <div className="absolute inset-0 stage-dark" />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0B1A2F] via-[#0B1A2F]/55 to-[#0B1A2F]/35" />
-          <div className="absolute inset-0 bg-grid-dark opacity-25" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0B1A2F] via-[#0B1A2F]/55 to-[#0B1A2F]/35 pointer-events-none" />
+          <div className="absolute inset-0 bg-grid-dark opacity-25 pointer-events-none" />
         </div>
 
         <div className="container-x relative z-10 pt-32 md:pt-44 pb-12 md:pb-16 min-h-[68vh] md:min-h-[74vh] flex flex-col justify-end">
