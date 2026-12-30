@@ -320,7 +320,7 @@ export default function VehicleDetail() {
             src={lightbox}
             alt=""
             onClick={(e) => e.stopPropagation()}
-            className="max-w-full max-h-[90vh] w-auto h-auto object-contain select-none"
+            className="max-w-[95vw] max-h-[95vh] w-auto h-auto object-contain select-none"
           />
         </div>
       )}
