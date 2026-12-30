@@ -69,7 +69,7 @@ function validateImageFile(f: File): string | null {
   return null;
 }
 
-async function compressImage(file: File, maxDim = 1920, quality = 0.85): Promise<File> {
+async function compressImage(file: File, maxDim = 1280, quality = 0.8): Promise<File> {
   if (!file.type.startsWith("image/")) return file;
   // Petites images : pas de traitement.
   if (file.size <= 800 * 1024) return file;
@@ -119,6 +119,9 @@ async function uploadOne(
   const token = getToken();
   const url = `${BASE}/api/vehicles/${vehicleId}/images`;
 
+  // Réveil du backend Render (service gratuit qui peut s'endormir) avant l'envoi.
+  try { await fetch(`${BASE}/api/health`, { method: "GET", cache: "no-store" }); } catch { /* ignore */ }
+
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url, true);
@@ -139,7 +142,7 @@ async function uploadOne(
         reject(new Error(`${msg} (HTTP ${xhr.status})`));
       }
     };
-    xhr.onerror = () => reject(new Error("Échec réseau (Failed to fetch). Vérifiez la connexion et réessayez."));
+    xhr.onerror = () => reject(new Error("Échec réseau (Failed to fetch). Vérifiez la connexion, désactivez un éventuel bloqueur de publicités/extension, puis réessayez. Si le problème persiste, essayez depuis un autre navigateur ou réseau."));
     xhr.ontimeout = () => reject(new Error("Délai d'attente dépassé pendant l'envoi. Réessayez avec une image plus légère."));
     xhr.onabort = () => reject(new Error("Envoi interrompu."));
     xhr.send(fd);
