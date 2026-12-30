@@ -9,6 +9,7 @@
     "db:migrate": "bun run server/db.ts",
     "db:local": "bun run server/devdb.ts",
     "test:api": "bun run server/test-migration.ts",
+    "admin:reset": "bun run server/reset-admin-password.ts",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview"
