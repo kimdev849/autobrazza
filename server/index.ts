@@ -134,6 +134,37 @@ app.post("/api/auth/login", async (c) => {
 
 app.get("/api/auth/me", authMiddleware, (c) => c.json({ user: c.get("user") }));
 
+// Changement du mot de passe de l'administrateur connecté.
+app.post("/api/auth/change-password", authMiddleware, async (c) => {
+  const authUser = c.get("user") as { sub?: number | string };
+  const body = await c.req.json().catch(() => ({}));
+  const currentPassword = String(body.currentPassword || "");
+  const newPassword = String(body.newPassword || "");
+  if (!currentPassword || !newPassword) {
+    return c.json({ error: "Mot de passe actuel et nouveau mot de passe obligatoires." }, 400);
+  }
+  if (newPassword.length < 12) {
+    return c.json({ error: "Le nouveau mot de passe doit contenir au moins 12 caractères." }, 400);
+  }
+  if (newPassword === currentPassword) {
+    return c.json({ error: "Choisissez un mot de passe différent de l'ancien." }, 400);
+  }
+  const row = await queryOne(
+    "SELECT id, password_hash, salt FROM admin_users WHERE id = $1",
+    [authUser.sub],
+  );
+  if (!row) return c.json({ error: "Compte introuvable." }, 404);
+  const ok = await verifyPassword(currentPassword, row.salt, row.password_hash);
+  if (!ok) return c.json({ error: "Mot de passe actuel incorrect." }, 400);
+  const salt = crypto.randomUUID();
+  const hash = await hashPassword(newPassword, salt);
+  await queryOne(
+    "UPDATE admin_users SET password_hash = $1, salt = $2, updated_at = now() WHERE id = $3 RETURNING id",
+    [hash, salt, row.id],
+  );
+  return c.json({ ok: true });
+});
+
 // Settings (liste blanche de clés publiques)
 const SETTING_KEYS = new Set([
   "site_name",
