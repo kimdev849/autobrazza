@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiGet, apiPut, apiDelete } from "../lib/api";
+import { Icon, PageHeader, Card, EmptyState, Spinner } from "./ui";
 
 type Lead = {
   id: number;
@@ -35,6 +36,7 @@ function LeadCard({ lead, onChanged }: { lead: Lead; onChanged: () => void }) {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState("");
+  const [open, setOpen] = useState(lead.status === "new");
 
   const save = async (patch: Record<string, any> = {}) => {
     setSaving(true);
@@ -71,72 +73,113 @@ function LeadCard({ lead, onChanged }: { lead: Lead; onChanged: () => void }) {
   };
 
   return (
-    <div className={`rounded-2xl border p-5 ${lead.status === "new" ? "bg-[#FAF8F3] border-[#DDD6C8]" : "bg-[#F4F1EA] border-[#E4DED2]"}`}>
-      <div className="flex flex-wrap items-center gap-2 mb-2">
-        <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${lead.status === "new" ? "bg-amber-50 text-amber-800 border-amber-200" : "bg-emerald-50 text-emerald-800 border-emerald-200"}`}>
-          {lead.status === "new" ? "À traiter" : "Traitée"}
-        </span>
-        {lead.vehicle_name && (
-          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#E9E2D4] text-[#142D4E]">
-            {lead.vehicle_name}{lead.vehicle_id ? ` · réf. véhicule interne ${lead.vehicle_id}` : ""}
+    <Card className="overflow-hidden">
+      <div className="p-4 sm:p-5">
+        <div className="flex flex-wrap items-center gap-2 mb-2.5">
+          <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
+            lead.status === "new" ? "bg-amber-50 text-amber-800 border-amber-200" : "bg-emerald-50 text-emerald-800 border-emerald-200"
+          }`}>
+            <span className={`w-1.5 h-1.5 rounded-full ${lead.status === "new" ? "bg-amber-500" : "bg-emerald-500"}`} />
+            {lead.status === "new" ? "À traiter" : "Traitée"}
           </span>
-        )}
-        <span className="text-xs text-[#63625B] ml-auto">{new Date(lead.created_at).toLocaleString("fr-FR")}</span>
-      </div>
-      <p className="text-[#252A30] text-sm md:text-[15px] leading-relaxed whitespace-pre-line">« {lead.message} »</p>
-      {lead.label && <p className="text-xs text-[#63625B] mt-2">Action proposée : {lead.label}</p>}
+          <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#142D4E]/5 text-[#142D4E]">
+            {SOURCES.find((s) => s.value === lead.source)?.label || lead.source}
+          </span>
+          {lead.vehicle_name && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#E9E2D4] text-[#142D4E]">
+              <Icon name="car" size={12} /> {lead.vehicle_name}
+            </span>
+          )}
+          <span className="text-[11px] text-[#63625B] ml-auto whitespace-nowrap">{new Date(lead.created_at).toLocaleString("fr-FR")}</span>
+        </div>
 
-      <div className="mt-4 grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        <div>
-          <label className="block text-[11px] font-semibold text-[#252A30] mb-1">Nom du prospect (facultatif)</label>
-          <input value={form.prospect_name} onChange={(e) => setField("prospect_name", e.target.value)} className="field text-sm" placeholder="Seulement si communiqué" />
-        </div>
-        <div>
-          <label className="block text-[11px] font-semibold text-[#252A30] mb-1">Téléphone (facultatif)</label>
-          <input value={form.prospect_phone} onChange={(e) => setField("prospect_phone", e.target.value)} className="field text-sm" placeholder="Seulement si communiqué" />
-        </div>
-        <div>
-          <label className="block text-[11px] font-semibold text-[#252A30] mb-1">Budget annoncé (FCFA)</label>
-          <input type="number" value={form.budget_xaf} onChange={(e) => setField("budget_xaf", e.target.value)} className="field text-sm" />
-        </div>
-        <div>
-          <label className="block text-[11px] font-semibold text-[#252A30] mb-1">Véhicule recherché</label>
-          <input value={form.vehicle_interested} onChange={(e) => setField("vehicle_interested", e.target.value)} className="field text-sm" placeholder="Ex. SUV familial" />
-        </div>
-        <div>
-          <label className="block text-[11px] font-semibold text-[#252A30] mb-1">Source du contact</label>
-          <select value={form.source} onChange={(e) => setField("source", e.target.value)} className="field text-sm">
-            {SOURCES.map((s) => (
-              <option key={s.value} value={s.value}>{s.label}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-      <div className="mt-3">
-        <label className="block text-[11px] font-semibold text-[#252A30] mb-1">Notes commerciales internes (jamais transmises à l'IA ni au public)</label>
-        <textarea value={form.internal_notes} onChange={(e) => setField("internal_notes", e.target.value)} rows={2} className="field text-sm resize-y" placeholder="Suivi, rappel prévu, informations internes…" />
-      </div>
-
-      {err && <p className="mt-3 text-sm text-red-700">{err}</p>}
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => save()} disabled={saving} className="btn btn-primary btn-sm disabled:opacity-60">
-          {saving ? "Enregistrement…" : "Enregistrer la fiche"}
-        </button>
-        {lead.status === "new" ? (
-          <button type="button" onClick={() => save({ status: "handled" })} disabled={saving} className="btn btn-outline btn-sm">
-            Marquer comme traitée
-          </button>
-        ) : (
-          <button type="button" onClick={() => save({ status: "new" })} disabled={saving} className="btn btn-outline btn-sm">
-            Rouvrir
-          </button>
+        <p className="text-[#252A30] text-sm md:text-[15px] leading-relaxed whitespace-pre-line rounded-xl bg-[#F4F1EA]/60 px-3.5 py-3">
+          « {lead.message} »
+        </p>
+        {lead.label && (
+          <p className="text-xs text-[#63625B] mt-2 flex items-center gap-1.5">
+            <Icon name="sparkle" size={13} /> Action proposée : {lead.label}
+          </p>
         )}
-        <button type="button" onClick={remove} className="text-sm font-semibold text-red-700 hover:underline px-1">
-          Supprimer
-        </button>
-        {saved && <span className="text-sm text-[#146737]">Enregistré.</span>}
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#142D4E] hover:text-[#3478C7]"
+          >
+            <Icon name={open ? "down" : "arrowRight"} size={14} />
+            {open ? "Masquer la fiche client" : "Ouvrir la fiche client"}
+          </button>
+          {!open && (lead.prospect_name || lead.prospect_phone) && (
+            <span className="text-xs text-[#63625B]">
+              {lead.prospect_name || "—"}{lead.prospect_phone ? ` · ${lead.prospect_phone}` : ""}
+            </span>
+          )}
+        </div>
+
+        {open && (
+          <div className="mt-4 pt-4 border-t border-[#EEE9DF]">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <LeadField label="Nom du prospect (facultatif)">
+                <input value={form.prospect_name} onChange={(e) => setField("prospect_name", e.target.value)} className="field text-sm" placeholder="Seulement si communiqué" />
+              </LeadField>
+              <LeadField label="Téléphone (facultatif)">
+                <input value={form.prospect_phone} onChange={(e) => setField("prospect_phone", e.target.value)} className="field text-sm" placeholder="Seulement si communiqué" />
+              </LeadField>
+              <LeadField label="Budget annoncé (FCFA)">
+                <input type="number" value={form.budget_xaf} onChange={(e) => setField("budget_xaf", e.target.value)} className="field text-sm" />
+              </LeadField>
+              <LeadField label="Véhicule recherché">
+                <input value={form.vehicle_interested} onChange={(e) => setField("vehicle_interested", e.target.value)} className="field text-sm" placeholder="Ex. SUV familial" />
+              </LeadField>
+              <LeadField label="Source du contact">
+                <select value={form.source} onChange={(e) => setField("source", e.target.value)} className="field text-sm">
+                  {SOURCES.map((s) => (
+                    <option key={s.value} value={s.value}>{s.label}</option>
+                  ))}
+                </select>
+              </LeadField>
+            </div>
+            <div className="mt-3.5">
+              <LeadField label="Notes commerciales internes (jamais transmises à l'IA ni au public)">
+                <textarea value={form.internal_notes} onChange={(e) => setField("internal_notes", e.target.value)} rows={2} className="field text-sm resize-y" placeholder="Suivi, rappel prévu, informations internes…" />
+              </LeadField>
+            </div>
+          </div>
+        )}
+
+        {err && <p className="mt-3 text-sm text-rose-700">{err}</p>}
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <button type="button" onClick={() => save()} disabled={saving} className="btn btn-primary btn-sm disabled:opacity-60">
+            {saving ? <Spinner className="w-3.5 h-3.5" /> : <Icon name="check" size={14} />}
+            {saving ? "Enregistrement…" : "Enregistrer la fiche"}
+          </button>
+          {lead.status === "new" ? (
+            <button type="button" onClick={() => save({ status: "handled" })} disabled={saving} className="btn btn-outline btn-sm">
+              Marquer comme traitée
+            </button>
+          ) : (
+            <button type="button" onClick={() => save({ status: "new" })} disabled={saving} className="btn btn-outline btn-sm">
+              Rouvrir
+            </button>
+          )}
+          <button type="button" onClick={remove} className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 hover:underline px-1">
+            <Icon name="trash" size={14} /> Supprimer
+          </button>
+          {saved && <span className="text-xs font-medium text-emerald-700">Enregistré.</span>}
+        </div>
       </div>
-    </div>
+    </Card>
+  );
+}
+
+function LeadField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="block text-[11px] font-semibold text-[#142D4E] mb-1.5">{label}</span>
+      {children}
+    </label>
   );
 }
 
@@ -147,6 +190,8 @@ export default function LeadsAdmin() {
   const [error, setError] = useState("");
 
   const load = () => {
+    setLoading(true);
+    setError("");
     apiGet<Lead[]>("/api/assistant/leads")
       .then(setLeads)
       .catch((e) => setError(e.message))
@@ -160,15 +205,19 @@ export default function LeadsAdmin() {
   const visible = leads.filter((l) => filter === "all" || l.status === filter);
 
   return (
-    <div className="p-8 max-w-5xl">
-      <h1 className="font-heading font-bold text-2xl text-[#252A30]">Demandes reçues depuis l'assistant</h1>
-      <p className="text-sm text-[#63625B] mt-1.5 max-w-3xl">
-        Chaque demande de contact, de négociation ou de réservation passée par l'assistant est enregistrée ici.
-        Le nom et le téléphone ne sont enregistrés que si le visiteur les communique lui-même. Les notes internes restent privées :
-        elles ne sont jamais transmises à l'IA publique.
-      </p>
+    <div className="p-5 sm:p-7 lg:p-8 max-w-5xl mx-auto">
+      <PageHeader
+        eyebrow="Relation client"
+        title="Demandes clients"
+        description="Chaque demande de contact, de négociation ou de réservation passée par l'assistant est enregistrée ici. Le nom et le téléphone ne sont enregistrés que si le visiteur les communique lui-même."
+        actions={
+          <button type="button" onClick={load} className="btn btn-outline btn-sm">
+            <Icon name="activity" size={15} /> Actualiser
+          </button>
+        }
+      />
 
-      <div className="mt-5 flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 mb-5">
         {(
           [
             ["new", `À traiter (${newCount})`],
@@ -180,40 +229,38 @@ export default function LeadsAdmin() {
             key={key}
             type="button"
             onClick={() => setFilter(key)}
-            className={`px-4 py-2 rounded-full text-sm font-semibold border transition-colors ${
-              filter === key ? "bg-[#142D4E] text-white border-[#142D4E]" : "bg-[#FAF8F3] text-[#252A30] border-[#DDD6C8] hover:border-[#3478C7]"
+            className={`px-4 py-2 rounded-full text-xs font-semibold border transition-colors ${
+              filter === key ? "bg-[#142D4E] text-white border-[#142D4E]" : "bg-[#FBFAF6] text-[#142D4E] border-[#E4DED2] hover:border-[#3478C7]"
             }`}
           >
             {label}
           </button>
         ))}
-        <button type="button" onClick={() => { setLoading(true); load(); }} className="ml-auto text-sm font-semibold text-[#2A6BB8] hover:underline">
-          Actualiser
-        </button>
       </div>
 
-      {error && <p className="mt-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
+      {error && <p className="mb-4 text-sm text-rose-800 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5">{error}</p>}
 
-      <div className="mt-6">
-        {loading ? (
-          <div className="text-[#63625B] text-sm">Chargement…</div>
-        ) : visible.length === 0 ? (
-          <div className="bg-[#FAF8F3] rounded-2xl border border-[#DDD6C8] p-10 text-center">
-            <div className="font-heading font-bold text-lg text-[#252A30]">
-              {leads.length === 0 ? "Aucune demande pour le moment." : "Aucune demande dans cette catégorie."}
-            </div>
-            <p className="text-sm text-[#63625B] mt-2 max-w-md mx-auto">
-              Les demandes apparaîtront ici dès qu'un visiteur écrira à l'assistant pour être contacté, négocier ou réserver un véhicule.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {visible.map((l) => (
-              <LeadCard key={l.id} lead={l} onChanged={load} />
-            ))}
-          </div>
-        )}
-      </div>
+      {loading ? (
+        <div className="space-y-4">
+          {[0, 1].map((i) => (
+            <div key={i} className="h-36 rounded-2xl bg-white/70 border border-[#E4DED2] animate-pulse" />
+          ))}
+        </div>
+      ) : visible.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon="inbox"
+            title={leads.length === 0 ? "Aucune demande pour le moment" : "Aucune demande dans cette catégorie"}
+            description="Les demandes apparaîtront ici dès qu'un visiteur écrira à l'assistant pour être contacté, négocier ou réserver un véhicule."
+          />
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {visible.map((l) => (
+            <LeadCard key={l.id} lead={l} onChanged={load} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

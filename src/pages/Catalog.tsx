@@ -9,7 +9,7 @@ import { whatsappLink } from "../lib/whatsapp";
 import { openAssistant } from "../lib/assistant";
 import { useCompare } from "../lib/compare";
 
-const CATEGORIES = ["all", "SUV", "berline", "4x4", "utilitaire"];
+const CATEGORIES = ["all", "SUV", "Berline", "Citadine", "Pick-up", "4x4", "Utilitaire", "Monospace", "Break", "Coupé"];
 
 export default function Catalog() {
   const [query, setQuery] = useState("");

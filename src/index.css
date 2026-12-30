@@ -142,6 +142,16 @@ html { scroll-behavior: smooth; }
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .field::placeholder { color: #807B70; }
+.field-sm {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+  font-size: 0.78rem;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar { display: none; }
 .field:focus {
   outline: none;
   border-color: #3478C7;

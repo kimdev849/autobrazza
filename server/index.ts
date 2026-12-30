@@ -19,9 +19,26 @@ import {
   reorderVehicleImages,
   HttpError,
 } from "./models";
-import { storageMode, storageBucket, readLocalObject, MAX_IMAGE_BYTES } from "./storage";
+import { storageMode, storageBucket, readLocalObject, publicUrl, MAX_IMAGE_BYTES } from "./storage";
 
 const app = new Hono();
+
+async function audit(
+  adminEmail: string | null,
+  action: string,
+  entityType?: string,
+  entityId?: number | null,
+  details?: Record<string, unknown>,
+) {
+  try {
+    await query(
+      "INSERT INTO audit_logs (admin_email, action, entity_type, entity_id, details) VALUES ($1, $2, $3, $4, $5)",
+      [adminEmail, action, entityType || null, entityId ?? null, details ? JSON.stringify(details) : null],
+    );
+  } catch (err) {
+    console.error("[audit] écriture échouée :", String((err as any)?.message || err));
+  }
+}
 
 const allowedOrigins = Array.from(
   new Set([
@@ -214,6 +231,7 @@ app.put("/api/settings", authMiddleware, async (c) => {
       [k, v],
     );
   }
+  await audit(c.get("user")?.email || null, "Paramètres du site modifiés", "settings");
   return c.json({ ok: true });
 });
 
@@ -366,6 +384,7 @@ app.get("/api/vehicles/:slug", async (c) => {
 app.post("/api/vehicles", authMiddleware, async (c) => {
   const body = await c.req.json();
   const v = await createVehicle(body, c.get("user")?.email || null);
+  await audit(c.get("user")?.email || null, "Création véhicule", "vehicle", v?.id ?? null, { name: `${v?.brand} ${v?.model}` });
   return c.json(v, 201);
 });
 
@@ -373,11 +392,17 @@ app.put("/api/vehicles/:id", authMiddleware, async (c) => {
   const id = Number(c.req.param("id"));
   const body = await c.req.json();
   const v = await updateVehicle(id, body, c.get("user")?.email || null);
+  await audit(c.get("user")?.email || null, "Modification véhicule", "vehicle", id, { name: `${v?.brand} ${v?.model}` });
   return c.json(v);
 });
 
 app.delete("/api/vehicles/:id", authMiddleware, async (c) => {
-  await deleteVehicle(Number(c.req.param("id")));
+  const id = Number(c.req.param("id"));
+  const existing = await queryOne<{ brand: string; model: string }>("SELECT brand, model FROM vehicles WHERE id = $1", [id]);
+  await deleteVehicle(id);
+  await audit(c.get("user")?.email || null, "Suppression véhicule", "vehicle", id, {
+    name: existing ? `${existing.brand} ${existing.model}` : undefined,
+  });
   return c.json({ ok: true });
 });
 
@@ -402,6 +427,7 @@ app.post("/api/vehicles/:id/images", authMiddleware, async (c) => {
     caption: typeof body.caption === "string" ? body.caption : undefined,
     alt_text: typeof body.alt_text === "string" ? body.alt_text : undefined,
   });
+  await audit(c.get("user")?.email || null, "Ajout de photos", "vehicle", id, { count: files.length });
   return c.json({ images }, 201);
 });
 
@@ -409,12 +435,18 @@ app.put("/api/vehicles/:id/images/reorder", authMiddleware, async (c) => {
   const id = Number(c.req.param("id"));
   const body = await c.req.json().catch(() => ({}));
   await reorderVehicleImages(id, body.items || []);
+  await audit(c.get("user")?.email || null, "Réorganisation des photos", "vehicle", id);
   return c.json({ ok: true });
 });
 
 app.put("/api/vehicles/:id/images/:imageId", authMiddleware, async (c) => {
   const body = await c.req.json().catch(() => ({}));
-  const img = await updateVehicleImage(Number(c.req.param("id")), Number(c.req.param("imageId")), body);
+  const id = Number(c.req.param("id"));
+  const imageId = Number(c.req.param("imageId"));
+  const img = await updateVehicleImage(id, imageId, body);
+  if (body?.is_primary) {
+    await audit(c.get("user")?.email || null, "Photo principale modifiée", "vehicle", id);
+  }
   return c.json(img);
 });
 
@@ -422,12 +454,16 @@ app.post("/api/vehicles/:id/images/:imageId/replace", authMiddleware, async (c) 
   const body = await c.req.parseBody();
   const file = body.file;
   if (!(file instanceof File)) return c.json({ error: "Aucun fichier reçu." }, 400);
-  const img = await replaceVehicleImage(Number(c.req.param("id")), Number(c.req.param("imageId")), file);
+  const id = Number(c.req.param("id"));
+  const img = await replaceVehicleImage(id, Number(c.req.param("imageId")), file);
+  await audit(c.get("user")?.email || null, "Photo remplacée", "vehicle", id);
   return c.json(img);
 });
 
 app.delete("/api/vehicles/:id/images/:imageId", authMiddleware, async (c) => {
-  await deleteVehicleImage(Number(c.req.param("id")), Number(c.req.param("imageId")));
+  const id = Number(c.req.param("id"));
+  await deleteVehicleImage(id, Number(c.req.param("imageId")));
+  await audit(c.get("user")?.email || null, "Photo supprimée", "vehicle", id);
   return c.json({ ok: true });
 });
 
@@ -449,9 +485,25 @@ app.get("/api/stats", authMiddleware, async (c) => {
   const leads = await queryOne(
     "SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'new')::int AS new FROM assistant_leads",
   );
+  const recentVehicles = await query(
+    `SELECT v.id, v.brand, v.model, v.year, v.status, v.price_xaf, v.created_at,
+            (SELECT i.storage_path FROM vehicle_images i WHERE i.vehicle_id = v.id
+              ORDER BY i.is_primary DESC, i.sort_order ASC, i.id ASC LIMIT 1) AS cover
+     FROM vehicles v ORDER BY v.created_at DESC, v.id DESC LIMIT 5`,
+  );
+  const recentLeads = await query(
+    "SELECT id, message, status, vehicle_name, created_at FROM assistant_leads ORDER BY created_at DESC, id DESC LIMIT 5",
+  );
+  const activity = await query(
+    "SELECT id, admin_email, action, entity_type, entity_id, details, created_at FROM audit_logs ORDER BY created_at DESC, id DESC LIMIT 10",
+  );
+  const byCategory = await query(
+    "SELECT category, COUNT(*)::int AS count FROM vehicles GROUP BY category ORDER BY count DESC, category ASC",
+  );
   return c.json({
     total: counts?.total ?? 0,
     published: counts?.published ?? 0,
+    available: counts?.published ?? 0,
     reserved: counts?.reserved ?? 0,
     sold: counts?.sold ?? 0,
     drafts: counts?.drafts ?? 0,
@@ -459,6 +511,27 @@ app.get("/api/stats", authMiddleware, async (c) => {
     top,
     leadsTotal: leads?.total ?? 0,
     leadsNew: leads?.new ?? 0,
+    recentVehicles: recentVehicles.map((v: any) => ({
+      id: v.id,
+      brand: v.brand,
+      model: v.model,
+      year: v.year,
+      status: v.status,
+      price: v.price_xaf,
+      created_at: v.created_at,
+      cover: v.cover ? publicUrl(v.cover) : null,
+    })),
+    recentLeads,
+    activity: activity.map((a: any) => ({
+      id: a.id,
+      admin_email: a.admin_email,
+      action: a.action,
+      entity_type: a.entity_type,
+      entity_id: a.entity_id,
+      details: a.details,
+      created_at: a.created_at,
+    })),
+    byCategory,
   });
 });
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiGet, apiPost, apiPut, apiDelete } from "../lib/api";
+import { Icon, PageHeader, Card, EmptyState, Spinner } from "./ui";
 
 type Faq = {
   id: number;
@@ -76,94 +77,102 @@ export default function FaqsAdmin() {
   };
 
   return (
-    <div className="p-8 max-w-4xl">
-      <h1 className="font-heading font-bold text-2xl text-[#252A30]">FAQ de l'assistant</h1>
-      <p className="text-sm text-[#63625B] mt-1.5 max-w-2xl">
-        Ces questions et réponses sont utilisées par Auto Brazza AI pour répondre aux visiteurs.
-        Écrivez des réponses courtes et vérifiées : l'assistant ne doit jamais inventer une information.
-      </p>
+    <div className="p-5 sm:p-7 lg:p-8 max-w-4xl mx-auto">
+      <PageHeader
+        eyebrow="Assistant IA"
+        title="FAQ de l'assistant"
+        description="Ces questions et réponses sont utilisées par Auto Brazza AI pour répondre aux visiteurs. Écrivez des réponses courtes et vérifiées : l'assistant ne doit jamais inventer une information."
+      />
 
-      <form onSubmit={submit} className="mt-6 bg-[#FAF8F3] rounded-2xl border border-[#DDD6C8] p-6 space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="font-heading font-semibold text-lg text-[#252A30]">
-            {editingId ? "Modifier la question" : "Ajouter une question"}
-          </h2>
+      <Card className="p-5 sm:p-6">
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-3">
+            <span className="w-9 h-9 rounded-xl bg-[#142D4E] text-white flex items-center justify-center shrink-0">
+              <Icon name={editingId ? "settings" : "plus"} size={17} />
+            </span>
+            <h2 className="font-heading font-bold text-base text-[#142D4E]">
+              {editingId ? "Modifier la question" : "Ajouter une question"}
+            </h2>
+          </div>
           {editingId && (
-            <button type="button" onClick={reset} className="text-sm font-semibold text-[#2A6BB8] hover:underline">
+            <button type="button" onClick={reset} className="text-xs font-semibold text-[#2A6BB8] hover:underline">
               Annuler la modification
             </button>
           )}
         </div>
-        <div>
-          <label htmlFor="faq-q" className="block text-xs font-semibold text-[#252A30] mb-1.5">Question du visiteur *</label>
-          <input
-            id="faq-q"
-            value={form.question}
-            onChange={(e) => setForm({ ...form, question: e.target.value })}
-            required
-            placeholder="Ex. Faites-vous des reprises de véhicules ?"
-            className="field"
-          />
-        </div>
-        <div>
-          <label htmlFor="faq-a" className="block text-xs font-semibold text-[#252A30] mb-1.5">Réponse de l'assistant *</label>
-          <textarea
-            id="faq-a"
-            value={form.answer}
-            onChange={(e) => setForm({ ...form, answer: e.target.value })}
-            required
-            rows={3}
-            placeholder="Réponse courte, factuelle, sans promesse commerciale non validée."
-            className="field resize-y"
-          />
-        </div>
-        <div className="flex flex-wrap items-end gap-4">
-          <div className="w-28">
-            <label htmlFor="faq-o" className="block text-xs font-semibold text-[#252A30] mb-1.5">Ordre</label>
+        <form onSubmit={submit} className="space-y-4">
+          <div>
+            <label htmlFor="faq-q" className="block text-xs font-semibold text-[#142D4E] mb-1.5">Question du visiteur *</label>
             <input
-              id="faq-o"
-              type="number"
-              value={form.sort_order}
-              onChange={(e) => setForm({ ...form, sort_order: Number(e.target.value) })}
+              id="faq-q"
+              value={form.question}
+              onChange={(e) => setForm({ ...form, question: e.target.value })}
+              required
+              placeholder="Ex. Faites-vous des reprises de véhicules ?"
               className="field"
             />
           </div>
-          <label className="inline-flex items-center gap-2 text-sm text-[#252A30] pb-2.5 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.published}
-              onChange={(e) => setForm({ ...form, published: e.target.checked })}
-              className="h-4 w-4 accent-[#142D4E]"
+          <div>
+            <label htmlFor="faq-a" className="block text-xs font-semibold text-[#142D4E] mb-1.5">Réponse de l'assistant *</label>
+            <textarea
+              id="faq-a"
+              value={form.answer}
+              onChange={(e) => setForm({ ...form, answer: e.target.value })}
+              required
+              rows={3}
+              placeholder="Réponse courte, factuelle, sans promesse commerciale non validée."
+              className="field resize-y"
             />
-            Visible par l'assistant
-          </label>
-          <button type="submit" disabled={saving} className="btn btn-primary btn-sm ml-auto disabled:opacity-60">
-            {saving ? "Enregistrement…" : editingId ? "Mettre à jour" : "Ajouter la question"}
-          </button>
-        </div>
-        {error && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
-        {msg && <p className="text-sm text-[#146737] bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">{msg}</p>}
-      </form>
+          </div>
+          <div className="flex flex-wrap items-end gap-4">
+            <div className="w-28">
+              <label htmlFor="faq-o" className="block text-xs font-semibold text-[#142D4E] mb-1.5">Ordre</label>
+              <input
+                id="faq-o"
+                type="number"
+                value={form.sort_order}
+                onChange={(e) => setForm({ ...form, sort_order: Number(e.target.value) })}
+                className="field"
+              />
+            </div>
+            <label className="inline-flex items-center gap-2 text-sm text-[#252A30] pb-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={form.published}
+                onChange={(e) => setForm({ ...form, published: e.target.checked })}
+                className="h-4 w-4 accent-[#142D4E]"
+              />
+              Visible par l'assistant
+            </label>
+            <button type="submit" disabled={saving} className="btn btn-primary btn-sm ml-auto disabled:opacity-60">
+              {saving ? <Spinner className="w-3.5 h-3.5" /> : <Icon name="check" size={15} />}
+              {saving ? "Enregistrement…" : editingId ? "Mettre à jour" : "Ajouter la question"}
+            </button>
+          </div>
+          {error && <p className="text-sm text-rose-800 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5">{error}</p>}
+          {msg && <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">{msg}</p>}
+        </form>
+      </Card>
 
-      <div className="mt-8">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="font-heading font-semibold text-lg text-[#252A30]">Questions enregistrées ({faqs.length})</h2>
+      <div className="mt-6">
+        <div className="flex items-center justify-between mb-3.5">
+          <h2 className="font-heading font-bold text-base text-[#142D4E]">Questions enregistrées ({faqs.length})</h2>
         </div>
         {faqs.length === 0 ? (
-          <div className="bg-[#FAF8F3] rounded-2xl border border-[#DDD6C8] p-8 text-center text-sm text-[#63625B]">
-            Aucune question pour le moment. Ajoutez la première ci-dessus.
-          </div>
+          <Card>
+            <EmptyState icon="help" title="Aucune question pour le moment" description="Ajoutez la première question ci-dessus pour guider l'assistant." />
+          </Card>
         ) : (
           <div className="space-y-3">
             {faqs.map((f) => (
-              <div key={f.id} className="bg-[#FAF8F3] rounded-2xl border border-[#DDD6C8] p-5">
+              <Card key={f.id} className="p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-heading font-bold text-[#252A30]">{f.question}</h3>
+                      <h3 className="font-heading font-bold text-sm text-[#142D4E]">{f.question}</h3>
                       <span
-                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
-                          f.published ? "bg-emerald-50 text-emerald-800 border-emerald-200" : "bg-gray-100 text-gray-700 border-gray-200"
+                        className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
+                          f.published ? "bg-emerald-50 text-emerald-800 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200"
                         }`}
                       >
                         {f.published ? "Visible" : "Masquée"}
@@ -172,19 +181,19 @@ export default function FaqsAdmin() {
                     </div>
                     <p className="text-sm text-[#63625B] mt-2 leading-relaxed whitespace-pre-line">{f.answer}</p>
                   </div>
-                  <div className="flex flex-wrap gap-3 text-sm shrink-0">
-                    <button type="button" onClick={() => edit(f)} className="font-semibold text-[#2A6BB8] hover:underline">
+                  <div className="flex flex-wrap gap-1 shrink-0">
+                    <button type="button" onClick={() => edit(f)} className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#2A6BB8] hover:bg-[#3478C7]/5">
                       Modifier
                     </button>
-                    <button type="button" onClick={() => togglePublished(f)} className="font-semibold text-[#142D4E] hover:underline">
+                    <button type="button" onClick={() => togglePublished(f)} className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#142D4E] hover:bg-[#142D4E]/5">
                       {f.published ? "Masquer" : "Afficher"}
                     </button>
-                    <button type="button" onClick={() => remove(f)} className="font-semibold text-red-700 hover:underline">
+                    <button type="button" onClick={() => remove(f)} className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-700 hover:bg-rose-50">
                       Supprimer
                     </button>
                   </div>
                 </div>
-              </div>
+              </Card>
             ))}
           </div>
         )}
