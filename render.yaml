@@ -34,3 +34,16 @@ services:
         sync: false
       - key: CLOUDFLARE_AI_MODEL
         value: "@cf/zai-org/glm-4.7-flash"
+
+  - type: web
+    name: autobrazza-frontend
+    runtime: static
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_API_URL
+        value: https://autobrazza.onrender.com
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
