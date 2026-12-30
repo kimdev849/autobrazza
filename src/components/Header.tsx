@@ -93,7 +93,7 @@ export default function Header() {
                 alt="Auto Brazza"
                 width={1402}
                 height={763}
-                className="h-8 md:h-10 lg:h-11 w-auto object-contain"
+                className="h-9 md:h-10 lg:h-11 w-auto object-contain"
               />
             </span>
           </Link>

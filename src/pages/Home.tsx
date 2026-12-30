@@ -389,8 +389,8 @@ export default function Home() {
           <Reveal variant="right" delay={120}>
             <div className="relative overflow-hidden rounded-[1.75rem] border border-white/12 bg-white/[0.04] p-5 md:p-7">
               <div className="flex items-center gap-2.5 pb-4 border-b border-white/10">
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 border border-white/15 font-heading font-extrabold text-xs">
-                  AB
+                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 ring-1 ring-black/5">
+                  <img src="/images/auto-brazza-logo.png" alt="Auto Brazza" width={1402} height={763} loading="lazy" className="h-full w-full object-contain" />
                 </span>
                 <div className="flex-1">
                   <div className="flex items-center gap-2 font-heading font-bold text-sm">
