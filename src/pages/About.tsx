@@ -64,7 +64,14 @@ export default function About() {
               />
             </div>
             <div className="absolute -bottom-5 left-5 right-5 sm:right-auto sm:left-6 bg-[#FAF8F3] border border-[#DDD6C8] rounded-2xl px-5 py-4 shadow-xl flex items-center gap-4">
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#142D4E] text-white font-heading font-extrabold text-sm">AB</span>
+              <img
+                src="/images/auto-brazza-logo.png"
+                alt="Auto Brazza"
+                width={1402}
+                height={763}
+                loading="lazy"
+                className="h-11 w-auto object-contain shrink-0"
+              />
               <div>
                 <div className="font-heading font-bold text-[#142D4E]">Brazzaville | Pointe-Noire</div>
                 <div className="text-xs text-[#63625B]">République du Congo</div>

@@ -76,9 +76,13 @@ export default function AdminLoginModal({ open, onClose }: { open: boolean; onCl
         </button>
 
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-11 h-11 rounded-lg bg-[#142D4E] text-white font-heading font-bold text-sm tracking-tight mb-4">
-            AB
-          </div>
+          <img
+            src="/images/auto-brazza-logo.png"
+            alt="Auto Brazza"
+            width={1402}
+            height={763}
+            className="h-20 w-auto object-contain mx-auto mb-4"
+          />
           <h1 id="admin-login-title" className="font-heading font-bold text-xl text-[#142D4E]">
             Espace administrateur
           </h1>

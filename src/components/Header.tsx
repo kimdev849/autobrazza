@@ -84,19 +84,17 @@ export default function Header() {
         <div className="container-x flex items-center justify-between h-14 md:h-16 lg:h-20">
           <Link
             to="/"
-            className="flex items-center gap-2.5 min-w-0"
+            className="flex items-center min-w-0 shrink-0"
             aria-label="Auto Brazza — Accueil"
           >
-            <span className="inline-flex items-center justify-center w-8 h-8 md:w-9 md:h-9 rounded-lg bg-[#142D4E] text-white font-heading font-bold text-xs md:text-sm tracking-tight shrink-0">
-              AB
-            </span>
-            <span className="leading-none min-w-0">
-              <span className={`block font-heading font-extrabold text-base md:text-lg tracking-tight truncate ${light ? "text-white" : "text-[#142D4E]"}`}>
-                Auto Brazza
-              </span>
-              <span className={`hidden min-[360px]:block text-[9px] uppercase tracking-[0.22em] mt-1 ${light ? "text-white/60" : "text-[#63625B]"}`}>
-                Véhicules d'occasion
-              </span>
+            <span className="inline-flex items-center justify-center rounded-xl bg-white px-2 py-1.5 ring-1 ring-black/5 shadow-[0_6px_18px_-10px_rgba(11,26,47,0.55)]">
+              <img
+                src="/images/auto-brazza-logo.png"
+                alt="Auto Brazza"
+                width={1402}
+                height={763}
+                className="h-8 md:h-10 lg:h-11 w-auto object-contain"
+              />
             </span>
           </Link>
 

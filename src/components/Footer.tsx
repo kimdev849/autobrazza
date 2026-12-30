@@ -14,14 +14,15 @@ export default function Footer() {
       <div className="h-px bg-gradient-to-r from-transparent via-[#3478C7]/60 to-transparent" aria-hidden="true" />
       <div className="container-x py-14 md:py-16 grid gap-10 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
         <div>
-          <div className="flex items-center gap-2.5 mb-4">
-            <span className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-[#FAF8F3] text-[#142D4E] font-heading font-extrabold text-sm">
-              AB
-            </span>
-            <span className="leading-none">
-              <span className="block font-heading font-extrabold text-lg tracking-tight">Auto Brazza</span>
-              <span className="block text-[10px] uppercase tracking-[0.22em] text-white/55 mt-1">Véhicules d'occasion</span>
-            </span>
+          <div className="inline-flex items-center justify-center rounded-xl bg-white px-3 py-2.5 mb-4">
+            <img
+              src="/images/auto-brazza-logo.png"
+              alt="Auto Brazza"
+              width={1402}
+              height={763}
+              loading="lazy"
+              className="h-16 w-auto object-contain"
+            />
           </div>
           <p className="text-sm text-white/70 leading-relaxed max-w-xs">
             Vente de véhicules d'occasion à Brazzaville et Pointe-Noire.

@@ -202,8 +202,14 @@ export default function AssistantWidget() {
             <div className="absolute inset-0 bg-grid-dark opacity-40" aria-hidden="true" />
             <div className="absolute inset-0" style={{ background: "radial-gradient(ellipse 70% 100% at 100% 0%, rgba(52,120,199,0.45) 0%, transparent 60%)" }} aria-hidden="true" />
             <div className="relative flex items-center gap-3">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 border border-white/15 font-heading font-extrabold text-sm">
-                AB
+              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 ring-1 ring-black/5">
+                <img
+                  src="/images/auto-brazza-logo.png"
+                  alt="Auto Brazza"
+                  width={1402}
+                  height={763}
+                  className="h-full w-full object-contain"
+                />
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
@@ -250,7 +256,9 @@ export default function AssistantWidget() {
                 </div>
               ) : (
                 <div key={i} className="flex gap-2.5 items-start">
-                  <span className="hidden sm:inline-flex mt-0.5 h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#142D4E] text-white text-[10px] font-heading font-extrabold">AB</span>
+                  <span className="hidden sm:inline-flex mt-0.5 h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white p-1 ring-1 ring-[#DDD6C8]">
+                    <img src="/images/auto-brazza-logo.png" alt="Auto Brazza" width={1402} height={763} loading="lazy" className="h-full w-full object-contain" />
+                  </span>
                   <div className="min-w-0 flex-1 max-w-[94%] space-y-2.5">
                     <div className="rounded-2xl rounded-tl-md bg-[#FAF8F3] border border-[#DDD6C8] px-4 py-3 text-sm text-[#252A30] leading-relaxed whitespace-pre-line shadow-sm">
                       {m.content}
@@ -277,7 +285,9 @@ export default function AssistantWidget() {
 
             {loading && (
               <div className="flex gap-2.5 items-start" aria-live="polite" aria-label="L'assistant rédige une réponse">
-                <span className="hidden sm:inline-flex mt-0.5 h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#142D4E] text-white text-[10px] font-heading font-extrabold">AB</span>
+                <span className="hidden sm:inline-flex mt-0.5 h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white p-1 ring-1 ring-[#DDD6C8]">
+                  <img src="/images/auto-brazza-logo.png" alt="Auto Brazza" width={1402} height={763} loading="lazy" className="h-full w-full object-contain" />
+                </span>
                 <div className="rounded-2xl rounded-tl-md bg-[#FAF8F3] border border-[#DDD6C8] px-4 py-3.5 flex items-center gap-1.5">
                   <span className="typing-dot h-1.5 w-1.5 rounded-full bg-[#63625B]" />
                   <span className="typing-dot h-1.5 w-1.5 rounded-full bg-[#63625B]" style={{ animationDelay: "0.15s" }} />
