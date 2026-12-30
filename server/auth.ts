@@ -47,26 +47,42 @@ export function verifyToken(token: string): Record<string, any> | null {
   const sb = Buffer.from(expected);
   if (sa.length !== sb.length || !crypto.timingSafeEqual(sa, sb)) return null;
   try {
+    const header = JSON.parse(Buffer.from(h, "base64").toString("utf8")) as Record<string, any>;
+    if (header?.alg !== "HS256") return null;
     const payload = JSON.parse(Buffer.from(b, "base64").toString("utf8")) as Record<string, any>;
-    if (payload.exp && typeof payload.exp === "number" && payload.exp < Date.now() / 1000) return null;
+    // Expiration obligatoire, rôle admin obligatoire et version de session obligatoire.
+    if (typeof payload.exp !== "number" || payload.exp <= Math.floor(Date.now() / 1000)) return null;
+    if (payload.role !== "admin" || payload.sub == null) return null;
+    if (typeof payload.sv !== "number") return null;
     return payload;
   } catch {
     return null;
   }
 }
 
-/** Extrait l'utilisateur admin d'une requête, ou null. */
-export function userFromRequest(c: any): Record<string, any> | null {
+/** Extrait l'utilisateur admin d'une requête après vérification de la session en base, ou null. */
+export async function userFromRequest(c: any): Promise<Record<string, any> | null> {
   const auth = c.req.header("authorization") || "";
-  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
   if (!token) return null;
   const payload = verifyToken(token);
   if (!payload || payload.role !== "admin") return null;
-  return payload;
+  try {
+    const user = await queryOne<{ id: number; email: string; role: string; token_version: number }>(
+      "SELECT id, email, role, token_version FROM admin_users WHERE id = $1",
+      [payload.sub],
+    );
+    if (!user || user.role !== "admin") return null;
+    if (Number(payload.sv) !== Number(user.token_version)) return null;
+    return { sub: user.id, email: user.email, role: user.role, sv: user.token_version, exp: payload.exp };
+  } catch {
+    // En cas d'erreur base, on refuse l'accès (échec fermé).
+    return null;
+  }
 }
 
-export function authMiddleware(c: any, next: any) {
-  const user = userFromRequest(c);
+export async function authMiddleware(c: any, next: any) {
+  const user = await userFromRequest(c);
   if (!user) return c.json({ error: "Unauthorized" }, 401);
   c.set("user", user);
   return next();

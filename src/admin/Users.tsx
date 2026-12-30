@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiGet, apiPost } from "../lib/api";
+import { apiGet, apiPost, setToken } from "../lib/api";
 
 export default function Users() {
   const [users, setUsers] = useState<any[]>([]);
@@ -41,7 +41,8 @@ export default function Users() {
     }
     setPwLoading(true);
     try {
-      await apiPost("/api/auth/change-password", { currentPassword: currentPw, newPassword: newPw });
+      const res = await apiPost<{ token?: string }>("/api/auth/change-password", { currentPassword: currentPw, newPassword: newPw });
+      if (res?.token) setToken(res.token);
       setCurrentPw(""); setNewPw(""); setConfirmPw("");
       setPwMsg("Mot de passe modifié.");
     } catch (err: any) {

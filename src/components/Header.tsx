@@ -1,7 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { getToken } from "../lib/api";
-import { openAdminLogin } from "../lib/adminGate";
+import { useEffect, useState } from "react";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import { openAssistant } from "../lib/assistant";
 
 const navItems = [
@@ -17,52 +15,6 @@ export default function Header() {
   const [hidden, setHidden] = useState(false);
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
-  const navigate = useNavigate();
-
-  const pressTimer = useRef<number | null>(null);
-  const longPress = useRef(false);
-  const lastClick = useRef(0);
-
-  // Accès discret : double-clic souris, ou appui long sur écran tactile. Jamais une protection à lui seul.
-  const enterAdmin = () => {
-    if (getToken()) navigate("/admin");
-    else openAdminLogin();
-  };
-
-  const clearPress = () => {
-    if (pressTimer.current != null) {
-      window.clearTimeout(pressTimer.current);
-      pressTimer.current = null;
-    }
-  };
-
-  const onLogoPointerDown = (e: React.PointerEvent) => {
-    if (e.pointerType === "mouse") return;
-    clearPress();
-    longPress.current = false;
-    pressTimer.current = window.setTimeout(() => {
-      longPress.current = true;
-      enterAdmin();
-    }, 600);
-  };
-
-  const onLogoClick = (e: React.MouseEvent) => {
-    if (longPress.current) {
-      e.preventDefault();
-      longPress.current = false;
-      lastClick.current = 0;
-      return;
-    }
-    // Deux clics rapides (moins de 500 ms) : accès administrateur.
-    const now = Date.now();
-    if (now - lastClick.current < 500) {
-      lastClick.current = 0;
-      e.preventDefault();
-      enterAdmin();
-    } else {
-      lastClick.current = now;
-    }
-  };
 
   useEffect(() => {
     let raf = 0;
@@ -134,12 +86,6 @@ export default function Header() {
             to="/"
             className="flex items-center gap-2.5 min-w-0"
             aria-label="Auto Brazza — Accueil"
-            onClick={onLogoClick}
-            onPointerDown={onLogoPointerDown}
-            onPointerUp={clearPress}
-            onPointerCancel={clearPress}
-            onPointerLeave={clearPress}
-            onContextMenu={(e) => e.preventDefault()}
           >
             <span className="inline-flex items-center justify-center w-8 h-8 md:w-9 md:h-9 rounded-lg bg-[#142D4E] text-white font-heading font-bold text-xs md:text-sm tracking-tight shrink-0">
               AB

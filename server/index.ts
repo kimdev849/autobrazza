@@ -127,12 +127,23 @@ app.post("/api/auth/login", async (c) => {
     sub: user.id,
     email: user.email,
     role: user.role,
+    sv: Number(user.token_version) || 0,
     exp: Math.floor(Date.now() / 1000) + 7 * 24 * 3600,
   });
   return c.json({ token, user: { id: user.id, email: user.email, role: user.role } });
 });
 
 app.get("/api/auth/me", authMiddleware, (c) => c.json({ user: c.get("user") }));
+
+// Déconnexion : invalide immédiatement tous les jetons du compte côté serveur.
+app.post("/api/auth/logout", authMiddleware, async (c) => {
+  const authUser = c.get("user") as { sub?: number | string };
+  await query(
+    "UPDATE admin_users SET token_version = token_version + 1, updated_at = now() WHERE id = $1",
+    [authUser.sub],
+  );
+  return c.json({ ok: true });
+});
 
 // Changement du mot de passe de l'administrateur connecté.
 app.post("/api/auth/change-password", authMiddleware, async (c) => {
@@ -150,7 +161,7 @@ app.post("/api/auth/change-password", authMiddleware, async (c) => {
     return c.json({ error: "Choisissez un mot de passe différent de l'ancien." }, 400);
   }
   const row = await queryOne(
-    "SELECT id, password_hash, salt FROM admin_users WHERE id = $1",
+    "SELECT id, email, password_hash, salt FROM admin_users WHERE id = $1",
     [authUser.sub],
   );
   if (!row) return c.json({ error: "Compte introuvable." }, 404);
@@ -158,11 +169,18 @@ app.post("/api/auth/change-password", authMiddleware, async (c) => {
   if (!ok) return c.json({ error: "Mot de passe actuel incorrect." }, 400);
   const salt = crypto.randomUUID();
   const hash = await hashPassword(newPassword, salt);
-  await queryOne(
-    "UPDATE admin_users SET password_hash = $1, salt = $2, updated_at = now() WHERE id = $3 RETURNING id",
+  const updated = await queryOne<{ token_version: number }>(
+    "UPDATE admin_users SET password_hash = $1, salt = $2, token_version = token_version + 1, updated_at = now() WHERE id = $3 RETURNING token_version",
     [hash, salt, row.id],
   );
-  return c.json({ ok: true });
+  const token = signToken({
+    sub: row.id,
+    email: row.email,
+    role: "admin",
+    sv: Number(updated?.token_version) || 0,
+    exp: Math.floor(Date.now() / 1000) + 7 * 24 * 3600,
+  });
+  return c.json({ ok: true, token });
 });
 
 // Settings (liste blanche de clés publiques)
@@ -304,7 +322,7 @@ app.delete("/api/assistant/leads/:id", authMiddleware, async (c) => {
 /* ------------------------------------------------------------------ */
 
 app.get("/api/vehicles", async (c) => {
-  const user = userFromRequest(c);
+  const user = await userFromRequest(c);
   const isAdmin = !!user;
   const all = c.req.query("all") === "1";
   const num = (k: string) => {
@@ -335,7 +353,7 @@ app.get("/api/vehicles", async (c) => {
 
 app.get("/api/vehicles/:slug", async (c) => {
   const key = c.req.param("slug");
-  const user = userFromRequest(c);
+  const user = await userFromRequest(c);
   const v = await getVehicle(key, { includeUnpublished: !!user });
   if (!v) return c.json({ error: "Not found" }, 404);
   if (v.status === "published") {

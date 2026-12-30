@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate, useLocation } from "react-router-dom";
-import { setToken } from "../lib/api";
+import { apiPost, setToken } from "../lib/api";
 
 const nav = [
   { to: "/admin", label: "Tableau de bord" },
@@ -14,9 +14,14 @@ export default function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const logout = () => {
+  const logout = async () => {
+    try {
+      await apiPost("/api/auth/logout");
+    } catch {
+      // Même si l'appel échoue, la session locale est supprimée.
+    }
     setToken(null);
-    navigate("/");
+    navigate("/", { replace: true });
   };
 
   return (

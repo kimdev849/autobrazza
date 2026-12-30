@@ -101,7 +101,7 @@ pg_restore --clean --if-exists --no-owner --dbname "$DATABASE_URL" backups/autob
 ## Administration
 
 - Un seul site, un seul domaine : le public et l'administration vivent dans la même application.
-- Accès discret : double-clic sur le logo Auto Brazza (ou appui long sur écran tactile) pour ouvrir la fenêtre de connexion intégrée. Si une session valide existe, l'accès mène directement au tableau de bord.
+- Accès administrateur : ouvrir directement `/admin` (ou `/admin/login`). Sans session valide vérifiée par le backend, la fenêtre de connexion s'ouvre. Le logo ne mène qu'à l'accueil.
 - Cette porte d'entrée n'est pas une sécurité : `/admin` reste protégé par la session, et chaque route API d'administration vérifie le jeton côté serveur (401 sinon). Un jeton expiré ou invalide est supprimé et la fenêtre de connexion s'ouvre.
 - Accès direct possible : http://127.0.0.1:5173/admin — identifiants : ceux définis dans `ADMIN_EMAIL` / `ADMIN_PASSWORD` (aucun identifiant par défaut dans le code ou la documentation).
 - Depuis le tableau de bord : lien « Voir le site public » et bouton « Déconnexion » (retour au site public).

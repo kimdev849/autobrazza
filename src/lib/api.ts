@@ -17,6 +17,8 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
   };
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`${BASE}${path}`, { ...options, headers });
+  // Jeton expiré, révoqué ou invalide : on nettoie immédiatement le navigateur.
+  if (res.status === 401 && token) setToken(null);
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error(err.error || res.statusText);
