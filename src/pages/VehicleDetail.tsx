@@ -114,9 +114,22 @@ export default function VehicleDetail() {
       <section className="relative overflow-hidden bg-[#0B1A2F] text-white">
         <div className="absolute inset-0" aria-hidden="true">
           {current ? (
-            <button type="button" onClick={() => setLightbox(current)} aria-label="Agrandir la photo" className="absolute inset-0 block w-full h-full cursor-zoom-in">
-              <img src={current} alt="" className="w-full h-full object-cover object-center" />
-            </button>
+            <>
+              <button type="button" onClick={() => setLightbox(current)} aria-label="Agrandir la photo" className="absolute inset-0 block w-full h-full cursor-zoom-in">
+                <img src={current} alt="" className="w-full h-full object-cover object-center" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setLightbox(current)}
+                aria-label="Agrandir la photo"
+                className="absolute top-4 right-4 z-20 w-11 h-11 rounded-full bg-black/45 text-white flex items-center justify-center hover:bg-black/65 transition-colors backdrop-blur-sm"
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M21 21l-4.35-4.35M11 8v6M8 11h6" />
+                </svg>
+              </button>
+            </>
           ) : (
             <div className="absolute inset-0 stage-dark" />
           )}
