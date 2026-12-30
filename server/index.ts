@@ -23,10 +23,15 @@ import { storageMode, storageBucket, readLocalObject, MAX_IMAGE_BYTES } from "./
 
 const app = new Hono();
 
-const allowedOrigins = (process.env.CORS_ORIGIN || "")
-  .split(",")
-  .map((s) => s.trim())
-  .filter(Boolean);
+const allowedOrigins = Array.from(
+  new Set([
+    "https://auto-brazza.onrender.com",
+    ...(process.env.CORS_ORIGIN || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  ]),
+);
 
 app.use(
   "*",
