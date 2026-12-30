@@ -1,6 +1,11 @@
-import { useEffect, useState } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { getToken } from "../lib/api";
+import { openAdminLogin } from "../lib/adminGate";
 import { openAssistant } from "../lib/assistant";
+
+// Délai maximal entre deux clics pour ouvrir la connexion administrateur.
+const DOUBLE_CLICK_DELAY = 300;
 
 const navItems = [
   { to: "/", label: "Accueil" },
@@ -15,6 +20,57 @@ export default function Header() {
   const [hidden, setHidden] = useState(false);
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const logoClickTimer = useRef<number | null>(null);
+  const logoFeedbackTimer = useRef<number | null>(null);
+  const [logoPressed, setLogoPressed] = useState(false);
+
+  const showLogoFeedback = () => {
+    setLogoPressed(true);
+    if (logoFeedbackTimer.current != null) window.clearTimeout(logoFeedbackTimer.current);
+    logoFeedbackTimer.current = window.setTimeout(() => {
+      logoFeedbackTimer.current = null;
+      setLogoPressed(false);
+    }, 240);
+  };
+
+  const onLogoClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    // Laisse le comportement natif pour les clics modifiés (nouvel onglet, etc.).
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    showLogoFeedback();
+    // Activation clavier : simple retour à l'accueil.
+    if (e.detail === 0) {
+      if (logoClickTimer.current != null) {
+        window.clearTimeout(logoClickTimer.current);
+        logoClickTimer.current = null;
+      }
+      navigate("/");
+      return;
+    }
+    // Deuxième clic dans le délai : ouvre uniquement la connexion admin.
+    if (logoClickTimer.current != null) {
+      window.clearTimeout(logoClickTimer.current);
+      logoClickTimer.current = null;
+      // Si un jeton existe, /admin vérifiera sa validité auprès du backend.
+      // Sinon, on affiche uniquement la fenêtre de connexion, sans connexion automatique.
+      if (getToken()) navigate("/admin");
+      else openAdminLogin();
+      return;
+    }
+    // Premier clic : redirection vers l'accueil après le délai de double-clic.
+    logoClickTimer.current = window.setTimeout(() => {
+      logoClickTimer.current = null;
+      navigate("/");
+    }, DOUBLE_CLICK_DELAY);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (logoClickTimer.current != null) window.clearTimeout(logoClickTimer.current);
+      if (logoFeedbackTimer.current != null) window.clearTimeout(logoFeedbackTimer.current);
+    };
+  }, []);
 
   useEffect(() => {
     let raf = 0;
@@ -84,10 +140,15 @@ export default function Header() {
         <div className="container-x flex items-center justify-between h-14 md:h-16 lg:h-20">
           <Link
             to="/"
-            className="flex items-center min-w-0 shrink-0"
-            aria-label="Auto Brazza — Accueil"
+            className="flex items-center min-w-0 shrink-0 select-none touch-manipulation"
+            aria-label="Auto Brazza — Accueil (double-clic pour l'administration)"
+            onClick={onLogoClick}
           >
-            <span className="inline-flex items-center justify-center rounded-xl bg-white px-2 py-1.5 ring-1 ring-black/5 shadow-[0_6px_18px_-10px_rgba(11,26,47,0.55)]">
+            <span
+              className={`inline-flex items-center justify-center rounded-xl bg-white px-2 py-1.5 ring-1 ring-black/5 shadow-[0_6px_18px_-10px_rgba(11,26,47,0.55)] transition-transform duration-150 ${
+                logoPressed ? "scale-95 ring-2 ring-[#3478C7]" : "scale-100"
+              }`}
+            >
               <img
                 src="/images/auto-brazza-logo.png"
                 alt="Auto Brazza"

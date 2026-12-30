@@ -101,7 +101,7 @@ pg_restore --clean --if-exists --no-owner --dbname "$DATABASE_URL" backups/autob
 ## Administration
 
 - Un seul site, un seul domaine : le public et l'administration vivent dans la même application.
-- Accès administrateur : ouvrir directement `/admin` (ou `/admin/login`). Sans session valide vérifiée par le backend, la fenêtre de connexion s'ouvre. Le logo ne mène qu'à l'accueil.
+- Accès administrateur : double-clic sur le logo (ou double-tap mobile, deux clics en moins de 300 ms) pour ouvrir uniquement la fenêtre de connexion. Un simple clic mène à l'accueil. Aucune connexion automatique : si un jeton existe, `/admin` vérifie la session auprès du backend avant d'afficher le tableau de bord. Accès direct possible via `/admin` ou `/admin/login`.
 - Cette porte d'entrée n'est pas une sécurité : `/admin` reste protégé par la session, et chaque route API d'administration vérifie le jeton côté serveur (401 sinon). Un jeton expiré ou invalide est supprimé et la fenêtre de connexion s'ouvre.
 - Accès direct possible : http://127.0.0.1:5173/admin — identifiants : ceux définis dans `ADMIN_EMAIL` / `ADMIN_PASSWORD` (aucun identifiant par défaut dans le code ou la documentation).
 - Depuis le tableau de bord : lien « Voir le site public » et bouton « Déconnexion » (retour au site public).
