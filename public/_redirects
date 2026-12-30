@@ -1,1 +1,4 @@
-/*    /index.html   200
+# Les appels API ne sont jamais servis en HTML par le site statique.
+/api/*    /404.html    404
+# Toutes les routes React (accueil, véhicules, comparateur, admin) servent l'application.
+/*        /index.html  200
