@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { trackEvent } from "../lib/analytics";
 import { useParams, Link } from "react-router-dom";
 import { useVehicle, useSettings } from "../lib/hooks";
@@ -13,6 +13,19 @@ export default function VehicleDetail() {
   const { data: vehicle, loading } = useVehicle(slug || "");
   const { data: settings } = useSettings();
   const [active, setActive] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setLightbox(null); };
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [lightbox]);
   const { has, toggle, full } = useCompare();
   const phone = settings.phone || "+242 06 781 14 62";
 
@@ -101,7 +114,9 @@ export default function VehicleDetail() {
       <section className="relative overflow-hidden bg-[#0B1A2F] text-white">
         <div className="absolute inset-0" aria-hidden="true">
           {current ? (
-            <img src={current} alt="" className="w-full h-full object-cover object-center" />
+            <button type="button" onClick={() => setLightbox(current)} aria-label="Agrandir la photo" className="absolute inset-0 block w-full h-full cursor-zoom-in">
+              <img src={current} alt="" className="w-full h-full object-cover object-center" />
+            </button>
           ) : (
             <div className="absolute inset-0 stage-dark" />
           )}
@@ -149,7 +164,7 @@ export default function VehicleDetail() {
                 <button
                   key={p}
                   type="button"
-                  onClick={() => setActive(p)}
+                  onClick={() => { setActive(p); setLightbox(p); }}
                   aria-label="Afficher cette photo"
                   className={`shrink-0 w-28 h-20 md:w-32 md:h-24 rounded-xl overflow-hidden border-2 transition-all ${current === p ? "border-[#3478C7] ring-2 ring-[#3478C7]/20" : "border-transparent opacity-80 hover:opacity-100"}`}
                 >
@@ -269,6 +284,33 @@ export default function VehicleDetail() {
           </aside>
         </div>
       </section>
+
+      {lightbox && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Photo agrandie"
+          onClick={() => setLightbox(null)}
+          className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4 cursor-zoom-out"
+        >
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); setLightbox(null); }}
+            aria-label="Fermer"
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center hover:bg-white/25 transition-colors"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+          <img
+            src={lightbox}
+            alt=""
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[90vh] w-auto h-auto object-contain select-none"
+          />
+        </div>
+      )}
 
       <ContactBand
         title="Ce véhicule ne correspond pas ?"
